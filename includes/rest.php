@@ -1,0 +1,610 @@
+<?php
+/**
+ * REST routes under ogeon/v1, authenticated with the connection key.
+ *
+ * GET  /ogeon/v1/verify   Checks the key and describes the site.
+ * POST /ogeon/v1/publish  Creates or updates the post for one ogeon article.
+ * POST /ogeon/v1/seo      Saves the description and focus keyword in the SEO plugin.
+ *
+ * @package OgeonConnector
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+define( 'OGEON_CONNECTOR_NAMESPACE', 'ogeon/v1' );
+
+add_action( 'rest_api_init', 'ogeon_connector_register_routes' );
+add_filter( 'rest_authentication_errors', 'ogeon_connector_allow_own_routes', PHP_INT_MAX );
+
+/**
+ * Registers the plugin's routes.
+ */
+function ogeon_connector_register_routes() {
+	register_rest_route(
+		OGEON_CONNECTOR_NAMESPACE,
+		'/verify',
+		array(
+			'methods'             => WP_REST_Server::READABLE,
+			'callback'            => 'ogeon_connector_rest_verify',
+			'permission_callback' => 'ogeon_connector_rest_permission',
+		)
+	);
+	register_rest_route(
+		OGEON_CONNECTOR_NAMESPACE,
+		'/publish',
+		array(
+			'methods'             => WP_REST_Server::CREATABLE,
+			'callback'            => 'ogeon_connector_rest_publish',
+			'permission_callback' => 'ogeon_connector_rest_permission',
+			'args'                => array(
+				'ogeon_id'               => array(
+					'type'     => 'string',
+					'required' => true,
+					'pattern'  => '^[A-Za-z0-9_-]{1,64}$',
+				),
+				'title'                  => array(
+					'type'     => 'string',
+					'required' => true,
+				),
+				'content'                => array(
+					'type'     => 'string',
+					'required' => true,
+				),
+				'excerpt'                => array( 'type' => 'string' ),
+				'slug'                   => array( 'type' => 'string' ),
+				'status'                 => array(
+					'type'    => 'string',
+					'enum'    => array( 'publish', 'draft' ),
+					'default' => 'publish',
+				),
+				'date'                   => array(
+					'type'   => 'string',
+					'format' => 'date-time',
+				),
+				'featured_image_url'     => array(
+					'type'   => 'string',
+					'format' => 'uri',
+				),
+				'featured_image_alt'     => array( 'type' => 'string' ),
+				'replace_featured_image' => array( 'type' => 'boolean' ),
+				'meta_description'       => array( 'type' => 'string' ),
+				'focus_keyword'          => array( 'type' => 'string' ),
+				'category'               => array( 'type' => array( 'integer', 'string' ) ),
+				'faq_schema'             => array( 'type' => array( 'object', 'null' ) ),
+			),
+		)
+	);
+	register_rest_route(
+		OGEON_CONNECTOR_NAMESPACE,
+		'/seo',
+		array(
+			'methods'             => WP_REST_Server::CREATABLE,
+			'callback'            => 'ogeon_connector_rest_seo',
+			'permission_callback' => 'ogeon_connector_rest_permission',
+			'args'                => array(
+				'ogeon_id'         => array(
+					'type'     => 'string',
+					'required' => true,
+				),
+				'meta_description' => array( 'type' => 'string' ),
+				'focus_keyword'    => array( 'type' => 'string' ),
+			),
+		)
+	);
+}
+
+/**
+ * Whether the current request is for one of this plugin's routes, with
+ * pretty permalinks (/wp-json/ogeon/v1/...) or without (?rest_route=/ogeon/v1/...).
+ *
+ * Runs before WordPress has matched a route, so it reads the raw request.
+ *
+ * @return bool
+ */
+function ogeon_connector_is_own_request() {
+	$own = '#^/?' . preg_quote( OGEON_CONNECTOR_NAMESPACE, '#' ) . '(/|$)#';
+
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- routing only, no data is read.
+	if ( isset( $_GET['rest_route'] ) && is_string( $_GET['rest_route'] ) ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		return (bool) preg_match( $own, wp_unslash( $_GET['rest_route'] ) );
+	}
+
+	if ( empty( $_SERVER['REQUEST_URI'] ) ) {
+		return false;
+	}
+	// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only matched against a pattern.
+	$path   = (string) wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ), PHP_URL_PATH );
+	$prefix = '/' . trim( rest_get_url_prefix(), '/' ) . '/';
+	$at     = strpos( $path, $prefix );
+	if ( false === $at ) {
+		return false;
+	}
+	return (bool) preg_match( $own, substr( $path, $at + strlen( $prefix ) ) );
+}
+
+/**
+ * Some security plugins switch the whole REST API off for anyone not logged
+ * in by returning an error from this filter. ogeon is never logged in; it
+ * proves itself with the connection key instead. So such a blanket error is
+ * dropped only when both hold: the request is for this plugin's own routes,
+ * and it carries the right key. Every other request keeps whatever the site
+ * decided, and the routes check the key again themselves.
+ *
+ * @param WP_Error|null|true $result Result from earlier authentication filters.
+ * @return WP_Error|null|true
+ */
+function ogeon_connector_allow_own_routes( $result ) {
+	if ( ! is_wp_error( $result ) || ! ogeon_connector_is_own_request() ) {
+		return $result;
+	}
+	$key = ogeon_connector_header_key();
+	if ( '' !== $key && ogeon_connector_key_matches( $key ) ) {
+		return null;
+	}
+	return $result;
+}
+
+/**
+ * The key from the raw request headers, for use before WordPress has built
+ * the REST request.
+ *
+ * @return string
+ */
+function ogeon_connector_header_key() {
+	$auth = '';
+	if ( isset( $_SERVER['HTTP_AUTHORIZATION'] ) ) {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- compared with hash_equals only.
+		$auth = (string) wp_unslash( $_SERVER['HTTP_AUTHORIZATION'] );
+	}
+	$auth = ogeon_connector_fallback_auth( $auth );
+	if ( preg_match( '/^\s*Bearer\s+(\S+)\s*$/i', $auth, $m ) ) {
+		return $m[1];
+	}
+	// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- compared with hash_equals only.
+	return isset( $_SERVER['HTTP_X_OGEON_KEY'] ) ? trim( (string) wp_unslash( $_SERVER['HTTP_X_OGEON_KEY'] ) ) : '';
+}
+
+/**
+ * The Authorization header from where some servers move it, when the usual
+ * place is empty.
+ *
+ * @param string $auth Authorization header found so far.
+ * @return string
+ */
+function ogeon_connector_fallback_auth( $auth ) {
+	if ( '' === $auth && isset( $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ) ) {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- compared with hash_equals only.
+		$auth = (string) wp_unslash( $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] );
+	}
+	if ( '' === $auth && function_exists( 'getallheaders' ) ) {
+		// Apache with mod_php keeps the header out of $_SERVER unless the site's .htaccess passes it on.
+		foreach ( (array) getallheaders() as $name => $value ) {
+			if ( 'authorization' === strtolower( (string) $name ) ) {
+				$auth = (string) $value;
+				break;
+			}
+		}
+	}
+	return $auth;
+}
+
+/**
+ * The key sent with the request: "Authorization: Bearer <key>", or the
+ * X-Ogeon-Key header for hosts that strip the Authorization header.
+ *
+ * @param WP_REST_Request $request Request.
+ * @return string
+ */
+function ogeon_connector_request_key( WP_REST_Request $request ) {
+	$auth = ogeon_connector_fallback_auth( (string) $request->get_header( 'authorization' ) );
+	if ( preg_match( '/^\s*Bearer\s+(\S+)\s*$/i', $auth, $m ) ) {
+		return $m[1];
+	}
+	return trim( (string) $request->get_header( 'x_ogeon_key' ) );
+}
+
+/**
+ * Permission check shared by every route.
+ *
+ * @param WP_REST_Request $request Request.
+ * @return true|WP_Error
+ */
+function ogeon_connector_rest_permission( WP_REST_Request $request ) {
+	$given = ogeon_connector_request_key( $request );
+	if ( '' === $given ) {
+		return new WP_Error( 'ogeon_no_key', __( 'Connection key missing.', 'ogeon-connector' ), array( 'status' => 401 ) );
+	}
+	if ( ! ogeon_connector_key_matches( $given ) ) {
+		return new WP_Error( 'ogeon_bad_key', __( 'Connection key does not match. Copy it again from Settings → ogeon.', 'ogeon-connector' ), array( 'status' => 401 ) );
+	}
+	// For the status on Settings → ogeon; written at most once a minute.
+	if ( time() - (int) get_option( OGEON_CONNECTOR_SEEN_OPTION, 0 ) > MINUTE_IN_SECONDS ) {
+		update_option( OGEON_CONNECTOR_SEEN_OPTION, time(), false );
+	}
+	return true;
+}
+
+/**
+ * Which SEO plugin is active, so ogeon knows where the description lands.
+ *
+ * @return string|null "yoast", "rankmath", "aioseo" or null.
+ */
+function ogeon_connector_seo_plugin() {
+	if ( defined( 'WPSEO_VERSION' ) ) {
+		return 'yoast';
+	}
+	if ( defined( 'RANK_MATH_VERSION' ) ) {
+		return 'rankmath';
+	}
+	if ( defined( 'AIOSEO_VERSION' ) || function_exists( 'aioseo' ) ) {
+		return 'aioseo';
+	}
+	return null;
+}
+
+/**
+ * GET /ogeon/v1/verify
+ *
+ * @return WP_REST_Response
+ */
+function ogeon_connector_rest_verify() {
+	$author     = ogeon_connector_author();
+	$categories = get_terms(
+		array(
+			'taxonomy'   => 'category',
+			'hide_empty' => false,
+			'number'     => 300,
+		)
+	);
+	return rest_ensure_response(
+		array(
+			'ok'               => true,
+			'plugin_version'   => OGEON_CONNECTOR_VERSION,
+			'wp_version'       => get_bloginfo( 'version' ),
+			'site_name'        => get_bloginfo( 'name' ),
+			'site_url'         => home_url( '/' ),
+			'author'           => $author ? array(
+				'id'   => $author->ID,
+				'name' => $author->display_name,
+			) : null,
+			'seo_plugin'       => ogeon_connector_seo_plugin(),
+			'indexnow'         => ogeon_connector_indexnow_enabled(),
+			// ogeon picks one of these for each new article (or the one set in ogeon).
+			'categories'       => is_wp_error( $categories ) ? array() : array_map(
+				static function ( $t ) {
+					return array(
+						'id'          => $t->term_id,
+						'name'        => $t->name,
+						'slug'        => $t->slug,
+						'description' => $t->description,
+						'parent'      => $t->parent,
+						'count'       => $t->count,
+					);
+				},
+				$categories
+			),
+			'default_category' => (int) get_option( 'default_category' ),
+		)
+	);
+}
+
+/**
+ * The post already made for this ogeon article, if any. Trashed posts don't
+ * count, so publishing again after trashing makes a new post.
+ *
+ * @param string $ogeon_id ogeon article id.
+ * @return int Post id or 0.
+ */
+function ogeon_connector_find_post( $ogeon_id ) {
+	$ids = get_posts(
+		array(
+			'post_type'        => 'post',
+			'post_status'      => array( 'publish', 'draft', 'pending', 'future', 'private' ),
+			'meta_key'         => OGEON_CONNECTOR_ARTICLE_META, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_value'       => $ogeon_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			'fields'           => 'ids',
+			'numberposts'      => 1,
+		)
+	);
+	return $ids ? (int) $ids[0] : 0;
+}
+
+/**
+ * Whether another post (not $except) already uses this slug.
+ *
+ * @param string $slug   Slug.
+ * @param int    $except Post id to ignore.
+ * @return bool
+ */
+function ogeon_connector_slug_taken( $slug, $except ) {
+	if ( '' === $slug ) {
+		return false;
+	}
+	$ids = get_posts(
+		array(
+			'name'             => $slug,
+			'post_type'        => 'post',
+			'post_status'      => array( 'publish', 'future', 'private' ),
+			'fields'           => 'ids',
+			'numberposts'      => 2,
+		)
+	);
+	return (bool) array_diff( array_map( 'intval', $ids ), array( (int) $except ) );
+}
+
+/**
+ * Category id from an id or a name. A name that doesn't exist yet is created.
+ *
+ * @param int|string $category Id or name.
+ * @return int 0 when none.
+ */
+function ogeon_connector_category_id( $category ) {
+	if ( is_int( $category ) || ( is_string( $category ) && ctype_digit( $category ) ) ) {
+		$term = get_term( (int) $category, 'category' );
+		return ( $term && ! is_wp_error( $term ) ) ? (int) $term->term_id : 0;
+	}
+	$name = sanitize_text_field( (string) $category );
+	if ( '' === $name ) {
+		return 0;
+	}
+	$term = get_term_by( 'name', $name, 'category' );
+	if ( $term ) {
+		return (int) $term->term_id;
+	}
+	$made = wp_insert_term( $name, 'category' );
+	return is_wp_error( $made ) ? 0 : (int) $made['term_id'];
+}
+
+/**
+ * Meta for the active SEO plugin's description and focus keyword.
+ *
+ * @param string $description Meta description.
+ * @param string $keyword     Focus keyword.
+ * @return array<string,string>
+ */
+function ogeon_connector_seo_meta( $description, $keyword ) {
+	$keys = array(
+		'yoast'    => array( '_yoast_wpseo_metadesc', '_yoast_wpseo_focuskw' ),
+		'rankmath' => array( 'rank_math_description', 'rank_math_focus_keyword' ),
+		'aioseo'   => array( '_aioseo_description', '_aioseo_keywords' ),
+	);
+	$seo = ogeon_connector_seo_plugin();
+	if ( null === $seo ) {
+		return array();
+	}
+	$meta = array();
+	if ( '' !== $description ) {
+		$meta[ $keys[ $seo ][0] ] = $description;
+	}
+	if ( '' !== $keyword ) {
+		$meta[ $keys[ $seo ][1] ] = $keyword;
+	}
+	return $meta;
+}
+
+/**
+ * On an update, leaves SEO fields that already have a value. They may have been written by hand
+ * in WordPress; ogeon sends them over only when someone asks for it, through /seo.
+ *
+ * @param int                  $post_id Post id, 0 for a new post.
+ * @param array<string,string> $meta    SEO meta.
+ * @return array<string,string>
+ */
+function ogeon_connector_seo_meta_to_fill( $post_id, $meta ) {
+	if ( ! $post_id ) {
+		return $meta;
+	}
+	return array_filter(
+		$meta,
+		static function ( $key ) use ( $post_id ) {
+			return '' === (string) get_post_meta( $post_id, $key, true );
+		},
+		ARRAY_FILTER_USE_KEY
+	);
+}
+
+/**
+ * POST /ogeon/v1/seo
+ *
+ * @param WP_REST_Request $request Request.
+ * @return WP_REST_Response|WP_Error
+ */
+function ogeon_connector_rest_seo( $request ) {
+	$post_id = ogeon_connector_find_post( (string) $request['ogeon_id'] );
+	if ( ! $post_id ) {
+		return new WP_Error( 'ogeon_post_not_found', 'No post for this article.', array( 'status' => 404 ) );
+	}
+	$meta = ogeon_connector_seo_meta(
+		sanitize_textarea_field( (string) ( $request['meta_description'] ?? '' ) ),
+		sanitize_text_field( (string) ( $request['focus_keyword'] ?? '' ) )
+	);
+	foreach ( $meta as $key => $value ) {
+		update_post_meta( $post_id, $key, wp_slash( $value ) );
+	}
+	return rest_ensure_response(
+		array(
+			'seo_plugin' => ogeon_connector_seo_plugin(),
+			'saved'      => array_keys( $meta ),
+		)
+	);
+}
+
+/**
+ * The image type of a downloaded file, read from its first bytes.
+ *
+ * @param string $path File path.
+ * @return string Extension, or '' if it isn't an image WordPress accepts.
+ */
+function ogeon_connector_image_ext( $path ) {
+	// Magic bytes, so it works on hosts without the fileinfo or exif extensions.
+	$head = (string) file_get_contents( $path, false, null, 0, 12 ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local temp file.
+	if ( 0 === strpos( $head, "\xFF\xD8\xFF" ) ) {
+		return 'jpg';
+	}
+	if ( 0 === strpos( $head, "\x89PNG" ) ) {
+		return 'png';
+	}
+	if ( 0 === strpos( $head, 'GIF8' ) ) {
+		return 'gif';
+	}
+	if ( 0 === strpos( $head, 'RIFF' ) && 'WEBP' === substr( $head, 8, 4 ) ) {
+		return 'webp';
+	}
+	return '';
+}
+
+/**
+ * Downloads an image into the media library and makes it the post's
+ * featured image.
+ *
+ * @param int    $post_id Post id.
+ * @param string $url     Image URL.
+ * @param string $alt     Alt text.
+ * @return true|WP_Error
+ */
+function ogeon_connector_set_featured_image( $post_id, $url, $alt ) {
+	if ( ! wp_http_validate_url( $url ) ) {
+		return new WP_Error( 'ogeon_bad_image_url', __( 'Featured image URL is not allowed.', 'ogeon-connector' ) );
+	}
+	require_once ABSPATH . 'wp-admin/includes/media.php';
+	require_once ABSPATH . 'wp-admin/includes/file.php';
+	require_once ABSPATH . 'wp-admin/includes/image.php';
+
+	// Not media_sideload_image(): it refuses URLs that don't end in .jpg/.png/...,
+	// so the file name comes from the downloaded bytes instead.
+	$tmp = download_url( $url, 60 );
+	if ( is_wp_error( $tmp ) ) {
+		return $tmp;
+	}
+	$ext = ogeon_connector_image_ext( $tmp );
+	if ( ! $ext ) {
+		wp_delete_file( $tmp );
+		return new WP_Error( 'ogeon_not_an_image', __( 'The featured image is not a JPEG, PNG, GIF or WebP file.', 'ogeon-connector' ) );
+	}
+	$name = sanitize_file_name( get_post_field( 'post_name', $post_id ) );
+	$file = array(
+		'name'     => ( '' !== $name ? $name : 'ogeon-image' ) . '.' . $ext,
+		'tmp_name' => $tmp,
+	);
+	$attachment_id = media_handle_sideload( $file, $post_id, $alt, array( 'post_author' => (int) get_post_field( 'post_author', $post_id ) ) );
+	if ( is_wp_error( $attachment_id ) ) {
+		wp_delete_file( $tmp );
+		return $attachment_id;
+	}
+	if ( '' !== $alt ) {
+		update_post_meta( $attachment_id, '_wp_attachment_image_alt', $alt );
+	}
+	set_post_thumbnail( $post_id, $attachment_id );
+	return true;
+}
+
+/**
+ * POST /ogeon/v1/publish
+ *
+ * Idempotent on ogeon_id: the first call creates a post, later calls update
+ * it. If another post already has the slug, the article is saved as a draft
+ * so nothing goes live next to it until someone has a look.
+ *
+ * @param WP_REST_Request $request Request.
+ * @return WP_REST_Response|WP_Error
+ */
+function ogeon_connector_rest_publish( WP_REST_Request $request ) {
+	$author = ogeon_connector_author();
+	if ( ! $author ) {
+		return new WP_Error( 'ogeon_no_author', __( 'No user can publish posts. Choose an author in Settings → ogeon.', 'ogeon-connector' ), array( 'status' => 500 ) );
+	}
+
+	$ogeon_id = (string) $request['ogeon_id'];
+	$post_id  = ogeon_connector_find_post( $ogeon_id );
+	$slug     = sanitize_title( (string) ( $request['slug'] ?? '' ) );
+	$status   = 'draft' === $request['status'] ? 'draft' : 'publish';
+
+	$slug_conflict = ogeon_connector_slug_taken( $slug, $post_id );
+	if ( $slug_conflict && $post_id ) {
+		// The post is already on the site: keep its address and its status.
+		$slug = '';
+	} elseif ( $slug_conflict ) {
+		$status = 'draft';
+	}
+
+	$description = sanitize_textarea_field( (string) ( $request['meta_description'] ?? '' ) );
+	$keyword     = sanitize_text_field( (string) ( $request['focus_keyword'] ?? '' ) );
+	$excerpt     = sanitize_textarea_field( (string) ( $request['excerpt'] ?? '' ) );
+
+	$postarr = array(
+		'post_type'    => 'post',
+		'post_title'   => sanitize_text_field( (string) $request['title'] ),
+		'post_content' => wp_kses_post( (string) $request['content'] ),
+		'post_excerpt' => $excerpt,
+		'post_status'  => $status,
+		'post_author'  => $author->ID,
+		'meta_input'   => array_merge(
+			array( OGEON_CONNECTOR_ARTICLE_META => $ogeon_id ),
+			ogeon_connector_seo_meta_to_fill( $post_id, ogeon_connector_seo_meta( $description ? $description : $excerpt, $keyword ) )
+		),
+	);
+	if ( '' !== $slug ) {
+		$postarr['post_name'] = $slug;
+	}
+	if ( null !== $request['category'] && '' !== $request['category'] ) {
+		$category = ogeon_connector_category_id( $request['category'] );
+		if ( $category ) {
+			$postarr['post_category'] = array( $category );
+		}
+	}
+	if ( ! $post_id && ! empty( $request['date'] ) ) {
+		$time = strtotime( (string) $request['date'] );
+		if ( $time ) {
+			$postarr['post_date_gmt'] = gmdate( 'Y-m-d H:i:s', $time );
+			$postarr['post_date']     = get_date_from_gmt( $postarr['post_date_gmt'] );
+		}
+	}
+
+	if ( $post_id ) {
+		$postarr['ID'] = $post_id;
+		$result        = wp_update_post( wp_slash( $postarr ), true );
+	} else {
+		$result = wp_insert_post( wp_slash( $postarr ), true );
+	}
+	if ( is_wp_error( $result ) ) {
+		$result->add_data( array( 'status' => 500 ) );
+		return $result;
+	}
+	$created = ! $post_id;
+	$post_id = (int) $result;
+
+	if ( $request->has_param( 'faq_schema' ) ) {
+		ogeon_connector_save_faq_schema( $post_id, $request['faq_schema'] );
+	}
+
+	$image_error    = null;
+	$image_replaced = false;
+	$image_url      = (string) ( $request['featured_image_url'] ?? '' );
+	// A cover set by hand is kept, unless ogeon asks to replace it (the image was regenerated there).
+	$replace = ! $created && ! empty( $request['replace_featured_image'] );
+	if ( '' !== $image_url && ( $replace || ! has_post_thumbnail( $post_id ) ) ) {
+		$alt   = sanitize_text_field( (string) ( $request['featured_image_alt'] ?? '' ) );
+		$image = ogeon_connector_set_featured_image( $post_id, $image_url, $alt );
+		if ( is_wp_error( $image ) ) {
+			$image_error = $image->get_error_message();
+		} else {
+			$image_replaced = $replace;
+		}
+	}
+	$indexnow = ogeon_connector_indexnow_ping( $post_id );
+	update_option( OGEON_CONNECTOR_LAST_POST_OPTION, $post_id, false );
+
+	return rest_ensure_response(
+		array(
+			'id'             => $post_id,
+			'url'            => get_permalink( $post_id ),
+			'status'         => get_post_status( $post_id ),
+			'created'        => $created,
+			'slug_conflict'  => $slug_conflict,
+			'image_error'    => $image_error,
+			'image_replaced' => $image_replaced,
+			'indexnow'       => $indexnow,
+		)
+	);
+}
