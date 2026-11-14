@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -21,12 +21,13 @@ Most sites don't need this plugin: ogeon connects through WordPress's own Applic
 What it does:
 
 * Makes a random connection key when you activate it. You copy it from **Settings → ogeon** into ogeon.
-* Adds two REST API routes under `ogeon/v1` that only answer to that key: one to check the connection, one to publish an article.
+* Adds REST API routes under `ogeon/v1` that only answer to that key: to check the connection, publish an article, fill in your SEO plugin's fields, and save your site's llms.txt.
 * Publishing the same article again updates the same post instead of making a copy.
 * If another post already uses the article's address (slug), the article is saved as a draft so you can look first.
 * Fills in the meta description and focus keyword for Yoast SEO, Rank Math or All in One SEO when one of them is active.
 * Adds the article's FAQ structured data (FAQPage JSON-LD) to the post's page, when the article has a FAQ.
 * Downloads the article's featured image into your media library, also from image links that don't end in .jpg or .png.
+* Shows AI assistants such as ChatGPT and Perplexity a short summary of your site at /llms.txt (see llmstxt.org). ogeon writes it when you click "Fix it for me" in its GEO Pack; WordPress answers the address, so no file is written to your server. A real llms.txt file in your site's root folder always wins. You can switch this off.
 * Tells IndexNow search engines (Bing, Yandex and others) about each article as soon as it is published. You can switch this off.
 * Shows on **Settings → ogeon** whether ogeon has connected and which article it published last.
 * Credits each post to the author you choose. Posts are only attributed to that person: ogeon never signs in as them or as any other user.
@@ -41,7 +42,7 @@ This plugin works with two outside services.
 **ogeon** (the service this plugin connects to)
 
 * What it is used for: ogeon sends your site the articles it wrote for you, and checks the connection.
-* What is sent and when: the plugin does not send anything to ogeon on its own. ogeon calls the plugin's `ogeon/v1` routes on your site when you connect and each time it publishes. In its answers the plugin returns the site name, address, WordPress and plugin version, the chosen author's name, which SEO plugin is active, your post categories, and the address of each post it creates.
+* What is sent and when: the plugin does not send anything to ogeon on its own. ogeon calls the plugin's `ogeon/v1` routes on your site when you connect, each time it publishes, and when you ask it to fix your llms.txt (it then sends the llms.txt text it wrote for your site). In its answers the plugin returns the site name, address, WordPress and plugin version, the chosen author's name, which SEO plugin is active, your post categories, and the address of each post it creates.
 * When ogeon publishes an article with a featured image, the plugin downloads that image from the address ogeon sends (ogeon's image storage, on supabase.co).
 * Terms of service: https://sites.google.com/view/ogeon/terms-of-service
 * Privacy policy: https://sites.google.com/view/ogeon/privacy-policy
@@ -85,6 +86,10 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 
 == Changelog ==
 
+= 1.3.0 =
+* Serves the llms.txt that ogeon writes for your site at /llms.txt, so "Fix it for me" in ogeon's GEO Pack works on sites connected with this plugin. Switch it off in Settings → ogeon.
+* New icon and banner with Ogi, ogeon's agent.
+
 = 1.2.0 =
 * ogeon can send the meta description and focus keyword to your SEO plugin when you ask it to.
 * Updating an article no longer replaces SEO fields you wrote yourself in WordPress.
@@ -97,6 +102,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+Lets ogeon add an llms.txt to your site for AI assistants.
 
 = 1.0.0 =
 First release.

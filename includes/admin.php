@@ -1,6 +1,6 @@
 <?php
 /**
- * Settings → ogeon: the connection key to copy into ogeon, the author and IndexNow.
+ * Settings → ogeon: the connection key to copy into ogeon, the author, IndexNow and llms.txt.
  *
  * @package OgeonConnector
  */
@@ -45,7 +45,7 @@ function ogeon_connector_action_links( $links ) {
 }
 
 /**
- * Registers the author and IndexNow settings.
+ * Registers the author, IndexNow and llms.txt settings.
  */
 function ogeon_connector_register_settings() {
 	register_setting(
@@ -60,6 +60,17 @@ function ogeon_connector_register_settings() {
 	register_setting(
 		'ogeon_connector',
 		OGEON_CONNECTOR_INDEXNOW_OPTION,
+		array(
+			'type'              => 'string',
+			'sanitize_callback' => static function ( $value ) {
+				return '1' === (string) $value ? '1' : '0';
+			},
+			'show_in_rest'      => false,
+		)
+	);
+	register_setting(
+		'ogeon_connector',
+		OGEON_CONNECTOR_LLMS_ON_OPTION,
 		array(
 			'type'              => 'string',
 			'sanitize_callback' => static function ( $value ) {
@@ -283,6 +294,32 @@ function ogeon_connector_render_page() {
 							} else {
 								/* translators: %s: key file URL. */
 								echo esc_html( sprintf( __( 'Search engines check this site\'s key at %s.', 'ogeon-connector' ), ogeon_connector_indexnow_key_url() ) );
+							}
+							?>
+						</p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'llms.txt', 'ogeon-connector' ); ?></th>
+					<td>
+						<input type="hidden" name="<?php echo esc_attr( OGEON_CONNECTOR_LLMS_ON_OPTION ); ?>" value="0" />
+						<label>
+							<input type="checkbox" name="<?php echo esc_attr( OGEON_CONNECTOR_LLMS_ON_OPTION ); ?>" value="1" <?php checked( ogeon_connector_llms_enabled() ); ?> />
+							<?php esc_html_e( 'Show AI assistants the llms.txt summary ogeon wrote for this site', 'ogeon-connector' ); ?>
+						</label>
+						<p class="description">
+							<?php
+							$llms = ogeon_connector_llms_status();
+							if ( $llms['file'] ) {
+								esc_html_e( 'Your site already has an llms.txt file in its root folder, so that file is shown instead.', 'ogeon-connector' );
+							} elseif ( ! $llms['stored'] ) {
+								esc_html_e( 'ogeon hasn\'t sent one yet. In ogeon, open GEO Pack and click "Fix it for me" next to llms.txt.', 'ogeon-connector' );
+							} else {
+								printf(
+									/* translators: %s: llms.txt URL. */
+									esc_html__( 'Served at %s.', 'ogeon-connector' ),
+									'<a href="' . esc_url( $llms['url'] ) . '" target="_blank" rel="noopener">' . esc_html( $llms['url'] ) . '</a>'
+								);
 							}
 							?>
 						</p>

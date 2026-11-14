@@ -4,6 +4,7 @@
  *
  * GET  /ogeon/v1/verify   Checks the key and describes the site.
  * POST /ogeon/v1/publish  Creates or updates the post for one ogeon article.
+ * POST /ogeon/v1/llms-txt Saves the llms.txt ogeon wrote, served at /llms.txt.
  * POST /ogeon/v1/seo      Saves the description and focus keyword in the SEO plugin.
  *
  * @package OgeonConnector
@@ -27,6 +28,21 @@ function ogeon_connector_register_routes() {
 			'methods'             => WP_REST_Server::READABLE,
 			'callback'            => 'ogeon_connector_rest_verify',
 			'permission_callback' => 'ogeon_connector_rest_permission',
+		)
+	);
+	register_rest_route(
+		OGEON_CONNECTOR_NAMESPACE,
+		'/llms-txt',
+		array(
+			'methods'             => WP_REST_Server::CREATABLE,
+			'callback'            => 'ogeon_connector_rest_llms',
+			'permission_callback' => 'ogeon_connector_rest_permission',
+			'args'                => array(
+				'content' => array(
+					'type'     => 'string',
+					'required' => true,
+				),
+			),
 		)
 	);
 	register_rest_route(
@@ -270,6 +286,7 @@ function ogeon_connector_rest_verify() {
 			) : null,
 			'seo_plugin'       => ogeon_connector_seo_plugin(),
 			'indexnow'         => ogeon_connector_indexnow_enabled(),
+			'llms_txt'         => ogeon_connector_llms_status(),
 			// ogeon picks one of these for each new article (or the one set in ogeon).
 			'categories'       => is_wp_error( $categories ) ? array() : array_map(
 				static function ( $t ) {
