@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.6.0
+Stable tag: 1.6.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -86,6 +86,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 
 == Changelog ==
 
+= 1.6.1 =
+* Settings → ogeon no longer says The SEO Framework gets a focus keyword. That plugin has no focus keyword field; ogeon fills in its meta description.
+
 = 1.6.0 =
 * All in One SEO 4 now shows the meta description and focus keyword ogeon sends. They are written to All in One SEO's own table, not only to post meta.
 * Yoast SEO shows a new description at once, instead of after the post is next saved by hand.
@@ -121,6 +124,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.6.1 =
+Corrects the SEO plugin line on Settings → ogeon for The SEO Framework.
 
 = 1.6.0 =
 SEO fields reach All in One SEO 4, SEOPress and The SEO Framework, and slow hosts no longer get duplicate posts.

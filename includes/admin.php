@@ -238,7 +238,11 @@ function ogeon_connector_render_page() {
 				<th scope="row"><?php esc_html_e( 'SEO plugin', 'ogeon-connector' ); ?></th>
 				<td>
 					<?php
-					if ( $seo ) {
+					$seo_keys = $seo ? ogeon_connector_seo_meta_keys( $seo ) : null;
+					if ( $seo && $seo_keys && null === $seo_keys[1] ) {
+						/* translators: %s: SEO plugin name. */
+						echo esc_html( sprintf( __( '%s found. ogeon fills in the meta description. This plugin has no focus keyword field.', 'ogeon-connector' ), $seo_names[ $seo ] ) );
+					} elseif ( $seo ) {
 						/* translators: %s: SEO plugin name. */
 						echo esc_html( sprintf( __( '%s found. ogeon fills in the meta description and focus keyword.', 'ogeon-connector' ), $seo_names[ $seo ] ) );
 					} else {
