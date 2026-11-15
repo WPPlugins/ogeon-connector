@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -22,9 +22,9 @@ What it does:
 
 * Makes a random connection key when you activate it. You copy it from **Settings → ogeon** into ogeon.
 * Adds REST API routes under `ogeon/v1` that only answer to that key: to check the connection, publish an article, fill in your SEO plugin's fields, and save your site's llms.txt.
-* Publishing the same article again updates the same post instead of making a copy.
-* If another post already uses the article's address (slug), the article is saved as a draft so you can look first.
-* Fills in the meta description and focus keyword for Yoast SEO, Rank Math or All in One SEO when one of them is active.
+* Publishing the same article again updates the same post instead of making a copy, also when a slow connection makes ogeon send it twice at the same moment.
+* If another post already uses the article's address (slug), or a page does on sites whose addresses are just the post name, the article is saved as a draft so you can look first.
+* Fills in the meta description and focus keyword for Yoast SEO, Rank Math, All in One SEO or SEOPress, and the meta description for The SEO Framework, when one of them is active. Fields you wrote yourself in WordPress are kept when ogeon updates an article.
 * Adds the article's FAQ structured data (FAQPage JSON-LD) to the post's page, when the article has a FAQ.
 * Downloads the article's featured image into your media library, also from image links that don't end in .jpg or .png.
 * Shows AI assistants such as ChatGPT and Perplexity a short summary of your site at /llms.txt (see llmstxt.org). ogeon writes it when you click "Fix it for me" in its GEO Pack; WordPress answers the address, so no file is written to your server. A real llms.txt file in your site's root folder always wins. You can switch this off.
@@ -86,6 +86,16 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 
 == Changelog ==
 
+= 1.6.0 =
+* All in One SEO 4 now shows the meta description and focus keyword ogeon sends. They are written to All in One SEO's own table, not only to post meta.
+* Yoast SEO shows a new description at once, instead of after the post is next saved by hand.
+* Adds SEOPress (description and focus keyword) and The SEO Framework (description).
+* An article whose address matches an existing page is saved as a draft when post addresses are just the post name, so it never hides behind the page.
+* Two calls for the same article at the same moment, for example a retry on a slow host, no longer make two posts.
+* Publishing keeps running on slow hosts after ogeon stops waiting, so a retry finds the finished post.
+* A very long article that the server cannot filter is refused with a clear error instead of being saved empty.
+* Emoji in the meta description no longer stop it from saving on older databases.
+
 = 1.5.0 =
 * Layered and Timeline articles from ogeon get their reading buttons: readers pick the short answer, the full guide or the stage they are in. The plugin loads a small stylesheet and script only on posts that have them.
 
@@ -111,6 +121,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.6.0 =
+SEO fields reach All in One SEO 4, SEOPress and The SEO Framework, and slow hosts no longer get duplicate posts.
 
 = 1.5.0 =
 Shows the reading buttons on Layered and Timeline articles from ogeon.

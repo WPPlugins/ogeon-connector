@@ -265,24 +265,6 @@ function ogeon_connector_rest_permission( WP_REST_Request $request ) {
 }
 
 /**
- * Which SEO plugin is active, so ogeon knows where the description lands.
- *
- * @return string|null "yoast", "rankmath", "aioseo" or null.
- */
-function ogeon_connector_seo_plugin() {
-	if ( defined( 'WPSEO_VERSION' ) ) {
-		return 'yoast';
-	}
-	if ( defined( 'RANK_MATH_VERSION' ) ) {
-		return 'rankmath';
-	}
-	if ( defined( 'AIOSEO_VERSION' ) || function_exists( 'aioseo' ) ) {
-		return 'aioseo';
-	}
-	return null;
-}
-
-/**
  * GET /ogeon/v1/connection-key
  *
  * @return WP_REST_Response
@@ -399,7 +381,9 @@ function ogeon_connector_resolve_post( $ogeon_id, $post_id ) {
 }
 
 /**
- * Whether another post (not $except) already uses this slug.
+ * Whether another post (not $except) already uses this slug. When post addresses are just the
+ * slug (/%postname%/), a page with the slug counts too: WordPress would answer that address with
+ * the page and the post could never be reached.
  *
  * @param string $slug   Slug.
  * @param int    $except Post id to ignore.
@@ -409,13 +393,18 @@ function ogeon_connector_slug_taken( $slug, $except ) {
 	if ( '' === $slug ) {
 		return false;
 	}
+	$types = array( 'post' );
+	if ( 0 === strpos( '/' . ltrim( (string) get_option( 'permalink_structure' ), '/' ), '/%postname%' ) ) {
+		$types[] = 'page';
+	}
 	$ids = get_posts(
 		array(
 			'name'             => $slug,
-			'post_type'        => 'post',
+			'post_type'        => $types,
 			'post_status'      => array( 'publish', 'future', 'private' ),
 			'fields'           => 'ids',
 			'numberposts'      => 2,
+			'suppress_filters' => true,
 		)
 	);
 	return (bool) array_diff( array_map( 'intval', $ids ), array( (int) $except ) );
@@ -445,54 +434,6 @@ function ogeon_connector_category_id( $category ) {
 }
 
 /**
- * Meta for the active SEO plugin's description and focus keyword.
- *
- * @param string $description Meta description.
- * @param string $keyword     Focus keyword.
- * @return array<string,string>
- */
-function ogeon_connector_seo_meta( $description, $keyword ) {
-	$keys = array(
-		'yoast'    => array( '_yoast_wpseo_metadesc', '_yoast_wpseo_focuskw' ),
-		'rankmath' => array( 'rank_math_description', 'rank_math_focus_keyword' ),
-		'aioseo'   => array( '_aioseo_description', '_aioseo_keywords' ),
-	);
-	$seo = ogeon_connector_seo_plugin();
-	if ( null === $seo ) {
-		return array();
-	}
-	$meta = array();
-	if ( '' !== $description ) {
-		$meta[ $keys[ $seo ][0] ] = $description;
-	}
-	if ( '' !== $keyword ) {
-		$meta[ $keys[ $seo ][1] ] = $keyword;
-	}
-	return $meta;
-}
-
-/**
- * On an update, leaves SEO fields that already have a value. They may have been written by hand
- * in WordPress; ogeon sends them over only when someone asks for it, through /seo.
- *
- * @param int                  $post_id Post id, 0 for a new post.
- * @param array<string,string> $meta    SEO meta.
- * @return array<string,string>
- */
-function ogeon_connector_seo_meta_to_fill( $post_id, $meta ) {
-	if ( ! $post_id ) {
-		return $meta;
-	}
-	return array_filter(
-		$meta,
-		static function ( $key ) use ( $post_id ) {
-			return '' === (string) get_post_meta( $post_id, $key, true );
-		},
-		ARRAY_FILTER_USE_KEY
-	);
-}
-
-/**
  * POST /ogeon/v1/seo
  *
  * @param WP_REST_Request $request Request.
@@ -507,17 +448,16 @@ function ogeon_connector_rest_seo( $request ) {
 	if ( ! $post_id ) {
 		return new WP_Error( 'ogeon_post_not_found', 'No post for this article.', array( 'status' => 404 ) );
 	}
-	$meta = ogeon_connector_seo_meta(
+	$saved = ogeon_connector_seo_save(
+		$post_id,
 		sanitize_textarea_field( (string) ( $request['meta_description'] ?? '' ) ),
-		sanitize_text_field( (string) ( $request['focus_keyword'] ?? '' ) )
+		sanitize_text_field( (string) ( $request['focus_keyword'] ?? '' ) ),
+		false
 	);
-	foreach ( $meta as $key => $value ) {
-		update_post_meta( $post_id, $key, wp_slash( $value ) );
-	}
 	return rest_ensure_response(
 		array(
 			'seo_plugin' => ogeon_connector_seo_plugin(),
-			'saved'      => array_keys( $meta ),
+			'saved'      => $saved,
 		)
 	);
 }
@@ -606,9 +546,78 @@ function ogeon_connector_rest_publish( WP_REST_Request $request ) {
 	if ( ! $author ) {
 		return new WP_Error( 'ogeon_no_author', __( 'No user can publish posts. Choose an author in Settings → ogeon.', 'ogeon-connector' ), array( 'status' => 500 ) );
 	}
+	ogeon_connector_prepare_long_request();
 
 	$ogeon_id = (string) $request['ogeon_id'];
-	$post_id  = ogeon_connector_resolve_post( $ogeon_id, (int) ( $request['post_id'] ?? 0 ) );
+	$lock     = ogeon_connector_lock( $ogeon_id );
+	if ( false === $lock ) {
+		return new WP_Error( 'ogeon_busy', __( 'This article is already being published. Try again in a minute.', 'ogeon-connector' ), array( 'status' => 409 ) );
+	}
+	try {
+		return ogeon_connector_publish_locked( $request, $author, $ogeon_id );
+	} finally {
+		ogeon_connector_unlock( $lock );
+	}
+}
+
+/**
+ * Slow hosts: lets the request run its course even if ogeon stops waiting, so a retry finds the
+ * post finished instead of half made, and gives a long article with a large cover time to finish.
+ */
+function ogeon_connector_prepare_long_request() {
+	ignore_user_abort( true );
+	$disabled = array_map( 'trim', explode( ',', (string) ini_get( 'disable_functions' ) ) );
+	if ( function_exists( 'set_time_limit' ) && ! in_array( 'set_time_limit', $disabled, true ) ) {
+		@set_time_limit( 300 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- some hosts warn even when the function exists.
+	}
+	wp_raise_memory_limit( 'admin' );
+}
+
+/**
+ * Takes the database lock for one ogeon article, so two calls for the same article (a retry while
+ * the first call is still running on a slow host) never make two posts. The second call waits for
+ * the first to finish and then updates the post it made. The lock is MySQL's own: it goes away
+ * with the connection, so a request that dies can't leave it stuck.
+ *
+ * @param string $ogeon_id ogeon article id.
+ * @return string|null|false Lock name; null when the database has no named locks (carry on
+ *                           without); false when another call held it for the whole wait.
+ */
+function ogeon_connector_lock( $ogeon_id ) {
+	global $wpdb;
+	$name = 'ogeon_' . md5( $wpdb->prefix . $ogeon_id );
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- a lock, not data.
+	$got = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, 45 ) );
+	if ( null === $got ) {
+		return null;
+	}
+	return '1' === (string) $got ? $name : false;
+}
+
+/**
+ * Releases the lock from ogeon_connector_lock().
+ *
+ * @param string|null $name Lock name, or null when none was taken.
+ */
+function ogeon_connector_unlock( $name ) {
+	global $wpdb;
+	if ( is_string( $name ) ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- a lock, not data.
+		$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+	}
+}
+
+/**
+ * The body of /publish, run while the article's lock is held.
+ *
+ * @param WP_REST_Request $request  Request.
+ * @param WP_User         $author   Publishing user.
+ * @param string          $ogeon_id ogeon article id.
+ * @return WP_REST_Response|WP_Error
+ */
+function ogeon_connector_publish_locked( WP_REST_Request $request, $author, $ogeon_id ) {
+	// Looked up under the lock, so a retry sees the post an earlier call just made.
+	$post_id = ogeon_connector_resolve_post( $ogeon_id, (int) ( $request['post_id'] ?? 0 ) );
 	$slug     = sanitize_title( (string) ( $request['slug'] ?? '' ) );
 	$status   = 'draft' === $request['status'] ? 'draft' : 'publish';
 
@@ -624,17 +633,22 @@ function ogeon_connector_rest_publish( WP_REST_Request $request ) {
 	$keyword     = sanitize_text_field( (string) ( $request['focus_keyword'] ?? '' ) );
 	$excerpt     = sanitize_textarea_field( (string) ( $request['excerpt'] ?? '' ) );
 
+	$raw     = (string) $request['content'];
+	$content = wp_kses_post( $raw );
+	if ( '' === trim( $content ) && '' !== trim( $raw ) ) {
+		// On some hosts the HTML filter gives up on a very long article (PCRE limits) and returns
+		// nothing. Never save an empty post over the article.
+		return new WP_Error( 'ogeon_content_rejected', __( 'WordPress could not process the article text. It may be too long for this server.', 'ogeon-connector' ), array( 'status' => 422 ) );
+	}
+
 	$postarr = array(
 		'post_type'    => 'post',
 		'post_title'   => sanitize_text_field( (string) $request['title'] ),
-		'post_content' => wp_kses_post( (string) $request['content'] ),
+		'post_content' => $content,
 		'post_excerpt' => $excerpt,
 		'post_status'  => $status,
 		'post_author'  => $author->ID,
-		'meta_input'   => array_merge(
-			array( OGEON_CONNECTOR_ARTICLE_META => $ogeon_id ),
-			ogeon_connector_seo_meta_to_fill( $post_id, ogeon_connector_seo_meta( $description ? $description : $excerpt, $keyword ) )
-		),
+		'meta_input'   => array( OGEON_CONNECTOR_ARTICLE_META => $ogeon_id ),
 	);
 	if ( '' !== $slug ) {
 		$postarr['post_name'] = $slug;
@@ -665,6 +679,10 @@ function ogeon_connector_rest_publish( WP_REST_Request $request ) {
 	}
 	$created = ! $post_id;
 	$post_id = (int) $result;
+
+	// Written after the post exists, where the SEO plugin reads them. On an update, fields that
+	// already have a value are kept: they may have been written by hand.
+	ogeon_connector_seo_save( $post_id, $description ? $description : $excerpt, $keyword, true );
 
 	if ( $request->has_param( 'faq_schema' ) ) {
 		ogeon_connector_save_faq_schema( $post_id, $request['faq_schema'] );

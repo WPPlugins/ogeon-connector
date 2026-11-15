@@ -204,11 +204,7 @@ function ogeon_connector_render_page() {
 	}
 	$author = ogeon_connector_author();
 	$seo    = ogeon_connector_seo_plugin();
-	$seo_names = array(
-		'yoast'    => 'Yoast SEO',
-		'rankmath' => 'Rank Math',
-		'aioseo'   => 'All in One SEO',
-	);
+	$seo_names = ogeon_connector_seo_plugin_names();
 	?>
 	<div class="wrap">
 		<h1><?php esc_html_e( 'ogeon', 'ogeon-connector' ); ?></h1>
