@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.4.1
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -86,6 +86,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 
 == Changelog ==
 
+= 1.5.0 =
+* Layered and Timeline articles from ogeon get their reading buttons: readers pick the short answer, the full guide or the stage they are in. The plugin loads a small stylesheet and script only on posts that have them.
+
 = 1.4.1 =
 * After switching from an Application Password, ogeon can update the posts it published before the switch and send their SEO fields, instead of making a new draft.
 
@@ -108,6 +111,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.5.0 =
+Shows the reading buttons on Layered and Timeline articles from ogeon.
 
 = 1.4.1 =
 Lets ogeon update posts it published before you switched to this plugin.
