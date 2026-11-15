@@ -6,6 +6,7 @@
  * POST /ogeon/v1/publish  Creates or updates the post for one ogeon article.
  * POST /ogeon/v1/llms-txt Saves the llms.txt ogeon wrote, served at /llms.txt.
  * POST /ogeon/v1/seo      Saves the description and focus keyword in the SEO plugin.
+ * POST /ogeon/v1/indexnow Sends one post to IndexNow now and reports the answer.
  * GET  /ogeon/v1/connection-key  The key itself, for a signed-in administrator only.
  *
  * @package OgeonConnector
@@ -107,6 +108,25 @@ function ogeon_connector_register_routes() {
 			'permission_callback' => static function () {
 				return current_user_can( 'manage_options' );
 			},
+		)
+	);
+	register_rest_route(
+		OGEON_CONNECTOR_NAMESPACE,
+		'/indexnow',
+		array(
+			'methods'             => WP_REST_Server::CREATABLE,
+			'callback'            => 'ogeon_connector_rest_indexnow',
+			'permission_callback' => 'ogeon_connector_rest_permission',
+			'args'                => array(
+				'ogeon_id' => array(
+					'type'     => 'string',
+					'required' => true,
+				),
+				'post_id'  => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+			),
 		)
 	);
 	register_rest_route(
@@ -458,6 +478,34 @@ function ogeon_connector_rest_seo( $request ) {
 		array(
 			'seo_plugin' => ogeon_connector_seo_plugin(),
 			'saved'      => $saved,
+		)
+	);
+}
+
+/**
+ * POST /ogeon/v1/indexnow
+ *
+ * Sends the article's post to IndexNow and waits for the answer, for "Ask search engines again"
+ * in ogeon. The key and its address are public by design; ogeon reads the key file from outside
+ * to see whether search engines can.
+ *
+ * @param WP_REST_Request $request Request.
+ * @return WP_REST_Response|WP_Error
+ */
+function ogeon_connector_rest_indexnow( $request ) {
+	$post_id = ogeon_connector_resolve_post( (string) $request['ogeon_id'], (int) ( $request['post_id'] ?? 0 ) );
+	if ( ! $post_id ) {
+		return new WP_Error( 'ogeon_post_not_found', 'No post for this article.', array( 'status' => 404 ) );
+	}
+	$result = ogeon_connector_indexnow_send( $post_id, true );
+	return rest_ensure_response(
+		array_merge(
+			$result,
+			array(
+				'url'     => get_permalink( $post_id ),
+				'key'     => ogeon_connector_indexnow_key(),
+				'key_url' => ogeon_connector_indexnow_key_url(),
+			)
 		)
 	);
 }

@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.6.1
+Stable tag: 1.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,7 +28,7 @@ What it does:
 * Adds the article's FAQ structured data (FAQPage JSON-LD) to the post's page, when the article has a FAQ.
 * Downloads the article's featured image into your media library, also from image links that don't end in .jpg or .png.
 * Shows AI assistants such as ChatGPT and Perplexity a short summary of your site at /llms.txt (see llmstxt.org). ogeon writes it when you click "Fix it for me" in its GEO Pack; WordPress answers the address, so no file is written to your server. A real llms.txt file in your site's root folder always wins. You can switch this off.
-* Tells IndexNow search engines (Bing, Yandex and others) about each article as soon as it is published. You can switch this off.
+* Tells IndexNow search engines (Bing, Yandex and others) about each article as soon as it is published, and again when you click "Ask search engines again" in ogeon. You can switch this off.
 * Shows on **Settings → ogeon** whether ogeon has connected and which article it published last.
 * Credits each post to the author you choose. Posts are only attributed to that person: ogeon never signs in as them or as any other user.
 * Article HTML is filtered with WordPress's own allowed-HTML rules for posts.
@@ -50,7 +50,7 @@ This plugin works with two outside services.
 **IndexNow** (run by Microsoft Bing, Yandex, Seznam.cz and other search engines)
 
 * What it is used for: telling search engines that a new or updated article exists, so they can visit it sooner.
-* What is sent and when: each time ogeon publishes or updates an article, the plugin sends that article's address, your site's host name and a public IndexNow key to https://api.indexnow.org/indexnow, which shares it with the participating search engines. Nothing about your visitors is sent. The plugin also answers requests for the key at /{key}.txt so search engines can check it.
+* What is sent and when: each time ogeon publishes or updates an article, and when you click "Ask search engines again" for an article in ogeon, the plugin sends that article's address, your site's host name and a public IndexNow key to https://api.indexnow.org/indexnow, which shares it with the participating search engines. Nothing about your visitors is sent. The plugin also answers requests for the key at /{key}.txt so search engines can check it.
 * It is on by default. You can switch it off in **Settings → ogeon**, and it is skipped while your site asks search engines not to index it (**Settings → Reading**).
 * Terms of service (the Privacy section covers data): https://www.indexnow.org/terms
 * About IndexNow: https://www.indexnow.org/
@@ -85,6 +85,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 2. Setup steps, the author ogeon publishes as, the IndexNow switch, and the button to make a new key.
 
 == Changelog ==
+
+= 1.7.0 =
+* "Ask search engines again" in ogeon sends an article to IndexNow on demand and shows the search engines' answer, including whether they can read your site's IndexNow key.
 
 = 1.6.1 =
 * Settings → ogeon no longer says The SEO Framework gets a focus keyword. That plugin has no focus keyword field; ogeon fills in its meta description.
@@ -124,6 +127,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.7.0 =
+Lets ogeon send an article to IndexNow again and show the answer.
 
 = 1.6.1 =
 Corrects the SEO plugin line on Settings → ogeon for The SEO Framework.

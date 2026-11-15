@@ -72,23 +72,47 @@ function ogeon_connector_indexnow_key_file( $wp ) {
  * @return bool Whether a ping was sent.
  */
 function ogeon_connector_indexnow_ping( $post_id ) {
-	if ( ! ogeon_connector_indexnow_enabled() || 'publish' !== get_post_status( $post_id ) ) {
-		return false;
+	$result = ogeon_connector_indexnow_send( $post_id, false );
+	return $result['sent'];
+}
+
+/**
+ * Sends one post to IndexNow, or says why not.
+ *
+ * @param int  $post_id  Post id.
+ * @param bool $blocking Wait for the search engines' answer and report its status code.
+ * @return array{sent:bool,reason:string|null,status:int|null}
+ */
+function ogeon_connector_indexnow_send( $post_id, $blocking ) {
+	$result = array(
+		'sent'   => false,
+		'reason' => null,
+		'status' => null,
+	);
+	if ( ! ogeon_connector_indexnow_enabled() ) {
+		$result['reason'] = 'disabled';
+		return $result;
+	}
+	if ( 'publish' !== get_post_status( $post_id ) ) {
+		$result['reason'] = 'not_published';
+		return $result;
 	}
 	// Search engines are asked not to index the site (Settings → Reading).
 	if ( '0' === (string) get_option( 'blog_public' ) ) {
-		return false;
+		$result['reason'] = 'not_public';
+		return $result;
 	}
 	$url  = get_permalink( $post_id );
 	$host = wp_parse_url( home_url(), PHP_URL_HOST );
 	if ( ! $url || ! $host || ! wp_http_validate_url( $url ) ) {
-		return false;
+		$result['reason'] = 'bad_url';
+		return $result;
 	}
-	wp_remote_post(
+	$response = wp_remote_post(
 		OGEON_CONNECTOR_INDEXNOW_ENDPOINT,
 		array(
-			'blocking' => false,
-			'timeout'  => 5,
+			'blocking' => $blocking,
+			'timeout'  => $blocking ? 15 : 5,
 			'headers'  => array( 'Content-Type' => 'application/json; charset=utf-8' ),
 			'body'     => wp_json_encode(
 				array(
@@ -100,5 +124,13 @@ function ogeon_connector_indexnow_ping( $post_id ) {
 			),
 		)
 	);
-	return true;
+	if ( $blocking && is_wp_error( $response ) ) {
+		$result['reason'] = 'no_answer';
+		return $result;
+	}
+	$result['sent'] = true;
+	if ( $blocking ) {
+		$result['status'] = (int) wp_remote_retrieve_response_code( $response );
+	}
+	return $result;
 }
