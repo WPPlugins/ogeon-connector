@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -86,6 +86,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 
 == Changelog ==
 
+= 1.4.0 =
+* A site already connected to ogeon with an Application Password can switch to this plugin in one click: ogeon reads the connection key for you. Only a WordPress administrator can read it.
+
 = 1.3.0 =
 * Serves the llms.txt that ogeon writes for your site at /llms.txt, so "Fix it for me" in ogeon's GEO Pack works on sites connected with this plugin. Switch it off in Settings → ogeon.
 * New icon and banner with Ogi, ogeon's agent.
@@ -102,6 +105,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.4.0 =
+Lets ogeon switch your connection to this plugin without copying the key.
 
 = 1.3.0 =
 Lets ogeon add an llms.txt to your site for AI assistants.

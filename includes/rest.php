@@ -6,6 +6,7 @@
  * POST /ogeon/v1/publish  Creates or updates the post for one ogeon article.
  * POST /ogeon/v1/llms-txt Saves the llms.txt ogeon wrote, served at /llms.txt.
  * POST /ogeon/v1/seo      Saves the description and focus keyword in the SEO plugin.
+ * GET  /ogeon/v1/connection-key  The key itself, for a signed-in administrator only.
  *
  * @package OgeonConnector
  */
@@ -88,6 +89,20 @@ function ogeon_connector_register_routes() {
 				'category'               => array( 'type' => array( 'integer', 'string' ) ),
 				'faq_schema'             => array( 'type' => array( 'object', 'null' ) ),
 			),
+		)
+	);
+	// ogeon already holds an Application Password for a site that switches to this plugin. With it,
+	// ogeon reads the key here instead of the person copying it from Settings → ogeon. The key
+	// itself never opens this route: only a WordPress administrator does.
+	register_rest_route(
+		OGEON_CONNECTOR_NAMESPACE,
+		'/connection-key',
+		array(
+			'methods'             => WP_REST_Server::READABLE,
+			'callback'            => 'ogeon_connector_rest_connection_key',
+			'permission_callback' => static function () {
+				return current_user_can( 'manage_options' );
+			},
 		)
 	);
 	register_rest_route(
@@ -257,6 +272,26 @@ function ogeon_connector_seo_plugin() {
 		return 'aioseo';
 	}
 	return null;
+}
+
+/**
+ * GET /ogeon/v1/connection-key
+ *
+ * @return WP_REST_Response
+ */
+function ogeon_connector_rest_connection_key() {
+	$key = ogeon_connector_get_key();
+	if ( '' === $key ) {
+		$key = ogeon_connector_generate_key();
+	}
+	$response = new WP_REST_Response(
+		array(
+			'key'            => $key,
+			'plugin_version' => OGEON_CONNECTOR_VERSION,
+		)
+	);
+	$response->header( 'Cache-Control', 'no-store' );
+	return $response;
 }
 
 /**
