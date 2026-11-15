@@ -59,6 +59,10 @@ function ogeon_connector_register_routes() {
 					'required' => true,
 					'pattern'  => '^[A-Za-z0-9_-]{1,64}$',
 				),
+				'post_id'                => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
 				'title'                  => array(
 					'type'     => 'string',
 					'required' => true,
@@ -116,6 +120,10 @@ function ogeon_connector_register_routes() {
 				'ogeon_id'         => array(
 					'type'     => 'string',
 					'required' => true,
+				),
+				'post_id'          => array(
+					'type'    => 'integer',
+					'minimum' => 1,
 				),
 				'meta_description' => array( 'type' => 'string' ),
 				'focus_keyword'    => array( 'type' => 'string' ),
@@ -363,6 +371,34 @@ function ogeon_connector_find_post( $ogeon_id ) {
 }
 
 /**
+ * The post for this ogeon article. A post ogeon published before the site switched to this
+ * plugin (through an Application Password) has no article id yet; ogeon sends its post id,
+ * and the post is claimed for the article if no other ogeon article owns it.
+ *
+ * @param string $ogeon_id ogeon article id.
+ * @param int    $post_id  The post id ogeon has on record, 0 if none.
+ * @return int Post id or 0.
+ */
+function ogeon_connector_resolve_post( $ogeon_id, $post_id ) {
+	$found = ogeon_connector_find_post( $ogeon_id );
+	if ( $found || $post_id < 1 ) {
+		return $found;
+	}
+	$post = get_post( $post_id );
+	if ( ! $post || 'post' !== $post->post_type ) {
+		return 0;
+	}
+	if ( ! in_array( $post->post_status, array( 'publish', 'draft', 'pending', 'future', 'private' ), true ) ) {
+		return 0;
+	}
+	if ( '' !== (string) get_post_meta( $post->ID, OGEON_CONNECTOR_ARTICLE_META, true ) ) {
+		return 0;
+	}
+	update_post_meta( $post->ID, OGEON_CONNECTOR_ARTICLE_META, $ogeon_id );
+	return (int) $post->ID;
+}
+
+/**
  * Whether another post (not $except) already uses this slug.
  *
  * @param string $slug   Slug.
@@ -463,7 +499,11 @@ function ogeon_connector_seo_meta_to_fill( $post_id, $meta ) {
  * @return WP_REST_Response|WP_Error
  */
 function ogeon_connector_rest_seo( $request ) {
-	$post_id = ogeon_connector_find_post( (string) $request['ogeon_id'] );
+	$post_id = ogeon_connector_resolve_post( (string) $request['ogeon_id'], (int) ( $request['post_id'] ?? 0 ) );
+	if ( ! $post_id && (int) ( $request['post_id'] ?? 0 ) > 0 ) {
+		// This version looked the post id up too: the post is deleted, trashed or another article's.
+		return new WP_Error( 'ogeon_post_gone', 'That post is no longer on the site.', array( 'status' => 404 ) );
+	}
 	if ( ! $post_id ) {
 		return new WP_Error( 'ogeon_post_not_found', 'No post for this article.', array( 'status' => 404 ) );
 	}
@@ -568,7 +608,7 @@ function ogeon_connector_rest_publish( WP_REST_Request $request ) {
 	}
 
 	$ogeon_id = (string) $request['ogeon_id'];
-	$post_id  = ogeon_connector_find_post( $ogeon_id );
+	$post_id  = ogeon_connector_resolve_post( $ogeon_id, (int) ( $request['post_id'] ?? 0 ) );
 	$slug     = sanitize_title( (string) ( $request['slug'] ?? '' ) );
 	$status   = 'draft' === $request['status'] ? 'draft' : 'publish';
 
