@@ -419,12 +419,11 @@ function ogeon_connector_slug_taken( $slug, $except ) {
 	}
 	$ids = get_posts(
 		array(
-			'name'             => $slug,
-			'post_type'        => $types,
-			'post_status'      => array( 'publish', 'future', 'private' ),
-			'fields'           => 'ids',
-			'numberposts'      => 2,
-			'suppress_filters' => true,
+			'name'        => $slug,
+			'post_type'   => $types,
+			'post_status' => array( 'publish', 'future', 'private' ),
+			'fields'      => 'ids',
+			'numberposts' => 2,
 		)
 	);
 	return (bool) array_diff( array_map( 'intval', $ids ), array( (int) $except ) );
@@ -616,7 +615,8 @@ function ogeon_connector_prepare_long_request() {
 	ignore_user_abort( true );
 	$disabled = array_map( 'trim', explode( ',', (string) ini_get( 'disable_functions' ) ) );
 	if ( function_exists( 'set_time_limit' ) && ! in_array( 'set_time_limit', $disabled, true ) ) {
-		@set_time_limit( 300 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- some hosts warn even when the function exists.
+		// phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.PHP.NoSilencedErrors.Discouraged -- a long article with a large cover needs time on slow hosts, and some hosts warn even when the function exists.
+		@set_time_limit( 300 );
 	}
 	wp_raise_memory_limit( 'admin' );
 }
@@ -628,18 +628,27 @@ function ogeon_connector_prepare_long_request() {
  * with the connection, so a request that dies can't leave it stuck.
  *
  * @param string $ogeon_id ogeon article id.
- * @return string|null|false Lock name; null when the database has no named locks (carry on
- *                           without); false when another call held it for the whole wait.
+ * @return string|null|false Lock name; null when the database has no real named locks (carry on
+ *                           without, as on WordPress with SQLite); false when another call held it
+ *                           for the whole wait.
  */
 function ogeon_connector_lock( $ogeon_id ) {
 	global $wpdb;
 	$name = 'ogeon_' . md5( $wpdb->prefix . $ogeon_id );
+	$wait  = 45;
+	$start = microtime( true );
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- a lock, not data.
-	$got = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, 45 ) );
-	if ( null === $got ) {
+	$got = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, $wait ) );
+	if ( '1' === (string) $got ) {
+		return $name;
+	}
+	// MySQL says 0 only after waiting the whole time for another call. A no that comes back at once
+	// means the database has no real named locks (WordPress on SQLite answers 0 straight away), so
+	// publishing carries on without one instead of refusing every article.
+	if ( null === $got || microtime( true ) - $start < $wait - 5 ) {
 		return null;
 	}
-	return '1' === (string) $got ? $name : false;
+	return false;
 }
 
 /**

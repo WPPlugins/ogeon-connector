@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -86,6 +86,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 
 == Changelog ==
 
+= 1.7.1 =
+* Fixes publishing on WordPress sites that run on SQLite (for example WordPress Studio or WordPress Playground). Since 1.6.0 every article there was refused with "This article is already being published".
+
 = 1.7.0 =
 * "Ask search engines again" in ogeon sends an article to IndexNow on demand and shows the search engines' answer, including whether they can read your site's IndexNow key.
 
@@ -127,6 +130,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.7.1 =
+Fixes publishing on WordPress sites that run on SQLite.
 
 = 1.7.0 =
 Lets ogeon send an article to IndexNow again and show the answer.
