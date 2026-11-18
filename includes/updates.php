@@ -129,6 +129,9 @@ function ogeon_connector_rest_update() {
 	wp_update_plugins();
 	$transient = get_site_transient( 'update_plugins' );
 	if ( ! is_object( $transient ) || empty( $transient->response[ $base ] ) ) {
+		$transient = ogeon_connector_offer_from_directory( $base, $transient );
+	}
+	if ( ! is_object( $transient ) || empty( $transient->response[ $base ] ) ) {
 		return rest_ensure_response(
 			array(
 				'updated' => false,
@@ -162,6 +165,54 @@ function ogeon_connector_rest_update() {
 			'version' => (string) ( $data['Version'] ?? '' ),
 		)
 	);
+}
+
+/**
+ * For hours after a release, wordpress.org's update check can still offer the previous version
+ * while its plugin page already lists the new one. Then the update is taken from that page: the
+ * same wordpress.org zip WordPress would download, added to WordPress's own list of updates.
+ * Only a newer version whose zip is on downloads.wordpress.org for this plugin is used.
+ *
+ * @param string      $base      Plugin basename.
+ * @param object|bool $transient WordPress's update list.
+ * @return object|bool The list, with this plugin's update when the directory has one.
+ */
+function ogeon_connector_offer_from_directory( $base, $transient ) {
+	require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
+	$info = plugins_api(
+		'plugin_information',
+		array(
+			'slug'   => 'ogeon-connector',
+			'fields' => array(
+				'sections' => false,
+				'versions' => false,
+			),
+		)
+	);
+	if ( is_wp_error( $info ) || empty( $info->version ) || empty( $info->download_link ) ) {
+		return $transient;
+	}
+	$version = (string) $info->version;
+	$package = (string) $info->download_link;
+	if ( ! version_compare( $version, OGEON_CONNECTOR_VERSION, '>' ) || 0 !== strpos( $package, 'https://downloads.wordpress.org/plugin/ogeon-connector.' ) ) {
+		return $transient;
+	}
+	if ( ! is_object( $transient ) ) {
+		$transient = new stdClass();
+	}
+	if ( ! isset( $transient->response ) || ! is_array( $transient->response ) ) {
+		$transient->response = array();
+	}
+	$transient->response[ $base ] = (object) array(
+		'id'          => 'w.org/plugins/ogeon-connector',
+		'slug'        => 'ogeon-connector',
+		'plugin'      => $base,
+		'new_version' => $version,
+		'url'         => 'https://wordpress.org/plugins/ogeon-connector/',
+		'package'     => $package,
+	);
+	set_site_transient( 'update_plugins', $transient );
+	return $transient;
 }
 
 /**
