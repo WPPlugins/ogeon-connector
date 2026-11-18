@@ -7,6 +7,7 @@
  * POST /ogeon/v1/llms-txt Saves the llms.txt ogeon wrote, served at /llms.txt.
  * POST /ogeon/v1/seo      Saves the description and focus keyword in the SEO plugin.
  * POST /ogeon/v1/indexnow Sends one post to IndexNow now and reports the answer.
+ * POST /ogeon/v1/homepage-description and /replace-email are in site-edit.php.
  * GET  /ogeon/v1/connection-key  The key itself, for a signed-in administrator only.
  *
  * @package OgeonConnector
