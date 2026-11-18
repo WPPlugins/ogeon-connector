@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.9.3
+Stable tag: 1.9.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,7 @@ What it does:
 * Tells IndexNow search engines (Bing, Yandex and others) about each article as soon as it is published, and again when you click "Ask search engines again" in ogeon. You can switch this off.
 * When you click "Fix it for me" in ogeon's GEO Pack, writes your homepage's meta description and replaces a free contact email with the one on your own domain. Each change is shown to you in ogeon before it is made.
 * When you click "Update now" in ogeon, updates this plugin (and only this plugin) to the newest version on wordpress.org, using WordPress's own updater. You can also turn WordPress's automatic updates on or off for this plugin from ogeon. Nothing is updated without your click.
+* Shows the update notice for this plugin on your Plugins screen as soon as a new version is on wordpress.org. To do that it reads this plugin's public page on wordpress.org (api.wordpress.org) at most every six hours, only in the admin area or WordPress's scheduled tasks; nothing about your site is sent.
 * Shows on **Settings → ogeon** whether ogeon has connected and which article it published last.
 * Credits each post to the author you choose. Posts are only attributed to that person: ogeon never signs in as them or as any other user.
 * Article HTML is filtered with WordPress's own allowed-HTML rules for posts.
@@ -87,6 +88,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 2. Setup steps, the author ogeon publishes as, the IndexNow switch, and the button to make a new key.
 
 == Changelog ==
+
+= 1.9.4 =
+* WordPress shows "There is a new version of ogeon Connector available" on the Plugins screen as soon as a new version is on wordpress.org. For a few hours after a release, wordpress.org's update check could still say the old version was the newest. The new version still comes from wordpress.org.
 
 = 1.9.3 =
 * When automatic updates are turned off on your site, ogeon now tells you what turned them off (for example your host's Installatron or Softaculous) and where to turn them on.
@@ -148,6 +152,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.9.4 =
+The Plugins screen offers new versions of this plugin right after they are released.
 
 = 1.9.3 =
 ogeon tells you why automatic updates are off on your site.

@@ -196,38 +196,59 @@ function ogeon_connector_rest_update() {
 }
 
 /**
- * For hours after a release, wordpress.org's update check can still offer the previous version
- * while its plugin page already lists the new one. Then the update is taken from that page: the
- * same wordpress.org zip WordPress would download, added to WordPress's own list of updates.
- * Only a newer version whose zip is on downloads.wordpress.org for this plugin is used.
+ * For hours after a release, wordpress.org's update check can still name the previous version
+ * as the newest while the plugin's wordpress.org page already lists the new one. This reads that
+ * page (cached for six hours, an hour after a failed call) so WordPress can still offer the update.
+ * Only a newer version whose zip is on downloads.wordpress.org for this plugin counts.
  *
- * @param string      $base      Plugin basename.
- * @param object|bool $transient WordPress's update list.
- * @return object|bool The list, with this plugin's update when the directory has one.
+ * @param bool $fetch Ask wordpress.org when nothing is cached. Without it only the cache is read.
+ * @return array{version:string,package:string}|null
  */
-function ogeon_connector_offer_from_directory( $base, $transient ) {
-	require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
-	$info = plugins_api(
-		'plugin_information',
-		array(
-			'slug'   => 'ogeon-connector',
-			'fields' => array(
-				'sections' => false,
-				'versions' => false,
-			),
-		)
-	);
-	if ( is_wp_error( $info ) || empty( $info->version ) || empty( $info->download_link ) ) {
-		return $transient;
+function ogeon_connector_directory_release( $fetch = true ) {
+	$cached = get_site_transient( 'ogeon_connector_release' );
+	if ( false === $cached ) {
+		if ( ! $fetch ) {
+			return null;
+		}
+		require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
+		$info = plugins_api(
+			'plugin_information',
+			array(
+				'slug'   => 'ogeon-connector',
+				'fields' => array(
+					'sections' => false,
+					'versions' => false,
+				),
+			)
+		);
+		$ok     = ! is_wp_error( $info ) && ! empty( $info->version ) && ! empty( $info->download_link );
+		$cached = $ok ? array(
+			'version' => (string) $info->version,
+			'package' => (string) $info->download_link,
+		) : 'none';
+		set_site_transient( 'ogeon_connector_release', $cached, $ok ? 6 * HOUR_IN_SECONDS : HOUR_IN_SECONDS );
 	}
-	$version = (string) $info->version;
-	$package = (string) $info->download_link;
-	if ( ! version_compare( $version, OGEON_CONNECTOR_VERSION, '>' ) || 0 !== strpos( $package, 'https://downloads.wordpress.org/plugin/ogeon-connector.' ) ) {
-		return $transient;
+	if ( ! is_array( $cached ) || empty( $cached['version'] ) || empty( $cached['package'] ) ) {
+		return null;
 	}
-	if ( ! is_object( $transient ) ) {
-		$transient = new stdClass();
+	if ( ! version_compare( $cached['version'], OGEON_CONNECTOR_VERSION, '>' ) ) {
+		return null;
 	}
+	if ( 0 !== strpos( $cached['package'], 'https://downloads.wordpress.org/plugin/ogeon-connector.' ) ) {
+		return null;
+	}
+	return $cached;
+}
+
+/**
+ * Adds the release to WordPress's update list, the way wordpress.org's update check would.
+ *
+ * @param object $transient WordPress's update list.
+ * @param string $base      Plugin basename.
+ * @param array  $release   From ogeon_connector_directory_release().
+ * @return object
+ */
+function ogeon_connector_add_release( $transient, $base, $release ) {
 	if ( ! isset( $transient->response ) || ! is_array( $transient->response ) ) {
 		$transient->response = array();
 	}
@@ -235,12 +256,51 @@ function ogeon_connector_offer_from_directory( $base, $transient ) {
 		'id'          => 'w.org/plugins/ogeon-connector',
 		'slug'        => 'ogeon-connector',
 		'plugin'      => $base,
-		'new_version' => $version,
+		'new_version' => $release['version'],
 		'url'         => 'https://wordpress.org/plugins/ogeon-connector/',
-		'package'     => $package,
+		'package'     => $release['package'],
 	);
+	if ( isset( $transient->no_update ) && is_array( $transient->no_update ) ) {
+		unset( $transient->no_update[ $base ] );
+	}
+	return $transient;
+}
+
+/**
+ * For "Update now": asks the wordpress.org page afresh and saves the update in WordPress's list.
+ *
+ * @param string      $base      Plugin basename.
+ * @param object|bool $transient WordPress's update list.
+ * @return object|bool The list, with this plugin's update when the directory has one.
+ */
+function ogeon_connector_offer_from_directory( $base, $transient ) {
+	delete_site_transient( 'ogeon_connector_release' );
+	$release = ogeon_connector_directory_release();
+	if ( ! $release ) {
+		return $transient;
+	}
+	$transient = ogeon_connector_add_release( is_object( $transient ) ? $transient : new stdClass(), $base, $release );
 	set_site_transient( 'update_plugins', $transient );
 	return $transient;
+}
+
+add_filter( 'site_transient_update_plugins', 'ogeon_connector_fill_update_notice' );
+
+/**
+ * Makes the Plugins screen, Dashboard → Updates and automatic updates see a new version of this
+ * plugin even while wordpress.org's update check still lags. wordpress.org is asked only in the
+ * admin area and in WordPress's scheduled tasks; visitors' page views only read the cache.
+ *
+ * @param mixed $transient WordPress's update list.
+ * @return mixed
+ */
+function ogeon_connector_fill_update_notice( $transient ) {
+	$base = ogeon_connector_basename();
+	if ( ! is_object( $transient ) || ! empty( $transient->response[ $base ] ) ) {
+		return $transient;
+	}
+	$release = ogeon_connector_directory_release( is_admin() || wp_doing_cron() );
+	return $release ? ogeon_connector_add_release( $transient, $base, $release ) : $transient;
 }
 
 /**
