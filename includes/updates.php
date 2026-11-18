@@ -67,6 +67,19 @@ function ogeon_connector_file_mods_allowed() {
 }
 
 /**
+ * Whether WordPress allows automatic plugin updates on this site. The check lives in an admin
+ * file that REST requests don't load, so it is loaded here first.
+ *
+ * @return bool
+ */
+function ogeon_connector_auto_updates_allowed() {
+	if ( ! function_exists( 'wp_is_auto_update_enabled_for_type' ) ) {
+		require_once ABSPATH . 'wp-admin/includes/update.php';
+	}
+	return function_exists( 'wp_is_auto_update_enabled_for_type' ) && wp_is_auto_update_enabled_for_type( 'plugin' );
+}
+
+/**
  * What ogeon shows next to the plugin version: whether automatic updates are on (null when the
  * site turned them off for every plugin), the newer version WordPress knows about, and whether
  * ogeon can install it from here.
@@ -81,7 +94,7 @@ function ogeon_connector_update_status() {
 		$available = (string) $transient->response[ $base ]->new_version;
 	}
 	$auto = null;
-	if ( function_exists( 'wp_is_auto_update_enabled_for_type' ) && wp_is_auto_update_enabled_for_type( 'plugin' ) ) {
+	if ( ogeon_connector_auto_updates_allowed() ) {
 		$auto = in_array( $base, (array) get_site_option( 'auto_update_plugins', array() ), true );
 	}
 	return array(
@@ -181,7 +194,7 @@ function ogeon_connector_switch_back_on( $base, $network ) {
  * @return WP_REST_Response|WP_Error
  */
 function ogeon_connector_rest_auto_update( $request ) {
-	if ( ! function_exists( 'wp_is_auto_update_enabled_for_type' ) || ! wp_is_auto_update_enabled_for_type( 'plugin' ) ) {
+	if ( ! ogeon_connector_auto_updates_allowed() ) {
 		return new WP_Error( 'ogeon_auto_updates_off', 'Automatic plugin updates are turned off on this site.', array( 'status' => 409 ) );
 	}
 	$base = ogeon_connector_basename();
