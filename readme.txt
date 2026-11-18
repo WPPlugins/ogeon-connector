@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.9.2
+Stable tag: 1.9.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -88,6 +88,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 
 == Changelog ==
 
+= 1.9.3 =
+* When automatic updates are turned off on your site, ogeon now tells you what turned them off (for example your host's Installatron or Softaculous) and where to turn them on.
+
 = 1.9.2 =
 * "Update now" in ogeon works right after a release too. For a few hours after a new version comes out, WordPress may not see it yet; the plugin then takes the new version from its wordpress.org page instead, still the same wordpress.org download.
 
@@ -145,6 +148,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.9.3 =
+ogeon tells you why automatic updates are off on your site.
 
 = 1.9.2 =
 Update now in ogeon no longer waits for WordPress to notice a new version.

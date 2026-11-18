@@ -101,7 +101,35 @@ function ogeon_connector_update_status() {
 		'auto_update'      => $auto,
 		'update_available' => $available,
 		'can_update'       => ogeon_connector_file_mods_allowed(),
+		// 1.9.3: why automatic updates are off, so ogeon can say where to turn them on.
+		'auto_update_off'  => null === $auto ? ogeon_connector_auto_update_blocker() : null,
 	);
+}
+
+/**
+ * What most likely turned WordPress's automatic updates off. A host's installer that manages
+ * updates itself comes first, because it usually sets one of the others too.
+ *
+ * @return string "installatron", "softaculous", "file_mods", "constant" or "other".
+ */
+function ogeon_connector_auto_update_blocker() {
+	require_once ABSPATH . 'wp-admin/includes/plugin.php';
+	foreach ( get_mu_plugins() as $file => $data ) {
+		$text = strtolower( $file . ' ' . ( $data['Name'] ?? '' ) . ' ' . ( $data['Description'] ?? '' ) . ' ' . ( $data['Author'] ?? '' ) );
+		if ( false !== strpos( $text, 'installatron' ) ) {
+			return 'installatron';
+		}
+		if ( false !== strpos( $text, 'softaculous' ) ) {
+			return 'softaculous';
+		}
+	}
+	if ( ! ogeon_connector_file_mods_allowed() ) {
+		return 'file_mods';
+	}
+	if ( defined( 'AUTOMATIC_UPDATER_DISABLED' ) && AUTOMATIC_UPDATER_DISABLED ) {
+		return 'constant';
+	}
+	return 'other';
 }
 
 /**
