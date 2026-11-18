@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.8.0
+Stable tag: 1.9.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,7 @@ What it does:
 * Shows AI assistants such as ChatGPT and Perplexity a short summary of your site at /llms.txt (see llmstxt.org). ogeon writes it when you click "Fix it for me" in its GEO Pack; WordPress answers the address, so no file is written to your server. A real llms.txt file in your site's root folder always wins. You can switch this off.
 * Tells IndexNow search engines (Bing, Yandex and others) about each article as soon as it is published, and again when you click "Ask search engines again" in ogeon. You can switch this off.
 * When you click "Fix it for me" in ogeon's GEO Pack, writes your homepage's meta description and replaces a free contact email with the one on your own domain. Each change is shown to you in ogeon before it is made.
+* When you click "Update now" in ogeon, updates this plugin (and only this plugin) to the newest version on wordpress.org, using WordPress's own updater. You can also turn WordPress's automatic updates on or off for this plugin from ogeon. Nothing is updated without your click.
 * Shows on **Settings → ogeon** whether ogeon has connected and which article it published last.
 * Credits each post to the author you choose. Posts are only attributed to that person: ogeon never signs in as them or as any other user.
 * Article HTML is filtered with WordPress's own allowed-HTML rules for posts.
@@ -43,7 +44,7 @@ This plugin works with two outside services.
 **ogeon** (the service this plugin connects to)
 
 * What it is used for: ogeon sends your site the articles it wrote for you, and checks the connection.
-* What is sent and when: the plugin does not send anything to ogeon on its own. ogeon calls the plugin's `ogeon/v1` routes on your site when you connect, each time it publishes, when you ask it to fix your llms.txt (it then sends the llms.txt text it wrote for your site), and when you approve a GEO Pack fix for your homepage description or contact email (it then sends the description, or the old and new email addresses). In its answers the plugin returns the site name, address, WordPress and plugin version, the chosen author's name, which SEO plugin is active, your post categories, and the address of each post it creates.
+* What is sent and when: the plugin does not send anything to ogeon on its own. ogeon calls the plugin's `ogeon/v1` routes on your site when you connect, each time it publishes, when you ask it to fix your llms.txt (it then sends the llms.txt text it wrote for your site), when you approve a GEO Pack fix for your homepage description or contact email (it then sends the description, or the old and new email addresses), and when you click Update now or the automatic updates switch in ogeon. Its connection check also returns whether automatic updates are on for this plugin and whether a newer version is available. The new version itself is downloaded from wordpress.org, as with any plugin update. In its answers the plugin returns the site name, address, WordPress and plugin version, the chosen author's name, which SEO plugin is active, your post categories, and the address of each post it creates.
 * When ogeon publishes an article with a featured image, the plugin downloads that image from the address ogeon sends (ogeon's image storage, on supabase.co).
 * Terms of service: https://sites.google.com/view/ogeon/terms-of-service
 * Privacy policy: https://sites.google.com/view/ogeon/privacy-policy
@@ -86,6 +87,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 2. Setup steps, the author ogeon publishes as, the IndexNow switch, and the button to make a new key.
 
 == Changelog ==
+
+= 1.9.0 =
+* Update this plugin from ogeon with one click, and turn WordPress's automatic updates on or off for it from ogeon. Updates always come from wordpress.org through WordPress's own updater, and only when you click in ogeon.
 
 = 1.8.0 =
 * GEO Pack in ogeon can now write your homepage's meta description into your SEO plugin, also when your homepage lists your latest posts.
@@ -135,6 +139,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.9.0 =
+Lets you update the plugin from ogeon.
 
 = 1.8.0 =
 Lets ogeon's GEO Pack fix your homepage description and contact email.

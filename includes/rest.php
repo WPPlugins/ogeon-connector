@@ -8,6 +8,7 @@
  * POST /ogeon/v1/seo      Saves the description and focus keyword in the SEO plugin.
  * POST /ogeon/v1/indexnow Sends one post to IndexNow now and reports the answer.
  * POST /ogeon/v1/homepage-description and /replace-email are in site-edit.php.
+ * POST /ogeon/v1/update and /auto-update are in updates.php.
  * GET  /ogeon/v1/connection-key  The key itself, for a signed-in administrator only.
  *
  * @package OgeonConnector
@@ -333,6 +334,8 @@ function ogeon_connector_rest_verify() {
 			'seo_plugin'       => ogeon_connector_seo_plugin(),
 			'indexnow'         => ogeon_connector_indexnow_enabled(),
 			'llms_txt'         => ogeon_connector_llms_status(),
+			// 1.9.0: automatic updates, a newer version WordPress knows about, and whether ogeon can install it.
+			'updates'          => ogeon_connector_update_status(),
 			// ogeon picks one of these for each new article (or the one set in ogeon).
 			'categories'       => is_wp_error( $categories ) ? array() : array_map(
 				static function ( $t ) {

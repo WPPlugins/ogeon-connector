@@ -1,0 +1,194 @@
+<?php
+/**
+ * Keeping this plugin up to date from ogeon. Both routes act on this plugin only, and the new
+ * version always comes from wordpress.org through WordPress's own updater.
+ *
+ * POST /ogeon/v1/update       Installs the newest version of this plugin now.
+ * POST /ogeon/v1/auto-update  Turns WordPress's automatic updates on or off for this plugin.
+ *
+ * Nothing here runs on its own: the site owner starts each one with a click in ogeon.
+ *
+ * @package OgeonConnector
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+add_action( 'rest_api_init', 'ogeon_connector_register_update_routes' );
+
+/**
+ * Registers the two routes.
+ */
+function ogeon_connector_register_update_routes() {
+	register_rest_route(
+		OGEON_CONNECTOR_NAMESPACE,
+		'/update',
+		array(
+			'methods'             => WP_REST_Server::CREATABLE,
+			'callback'            => 'ogeon_connector_rest_update',
+			'permission_callback' => 'ogeon_connector_rest_permission',
+		)
+	);
+	register_rest_route(
+		OGEON_CONNECTOR_NAMESPACE,
+		'/auto-update',
+		array(
+			'methods'             => WP_REST_Server::CREATABLE,
+			'callback'            => 'ogeon_connector_rest_auto_update',
+			'permission_callback' => 'ogeon_connector_rest_permission',
+			'args'                => array(
+				'enabled' => array(
+					'type'     => 'boolean',
+					'required' => true,
+				),
+			),
+		)
+	);
+}
+
+/**
+ * This plugin's "folder/file.php" name, as WordPress lists it.
+ *
+ * @return string
+ */
+function ogeon_connector_basename() {
+	return plugin_basename( OGEON_CONNECTOR_FILE );
+}
+
+/**
+ * Whether WordPress may change plugin files on this site at all.
+ *
+ * @return bool
+ */
+function ogeon_connector_file_mods_allowed() {
+	if ( defined( 'DISALLOW_FILE_MODS' ) && DISALLOW_FILE_MODS ) {
+		return false;
+	}
+	return ! function_exists( 'wp_is_file_mod_allowed' ) || wp_is_file_mod_allowed( 'ogeon_connector_update' );
+}
+
+/**
+ * What ogeon shows next to the plugin version: whether automatic updates are on (null when the
+ * site turned them off for every plugin), the newer version WordPress knows about, and whether
+ * ogeon can install it from here.
+ *
+ * @return array{auto_update:bool|null,update_available:string|null,can_update:bool}
+ */
+function ogeon_connector_update_status() {
+	$base      = ogeon_connector_basename();
+	$transient = get_site_transient( 'update_plugins' );
+	$available = null;
+	if ( is_object( $transient ) && isset( $transient->response[ $base ]->new_version ) ) {
+		$available = (string) $transient->response[ $base ]->new_version;
+	}
+	$auto = null;
+	if ( function_exists( 'wp_is_auto_update_enabled_for_type' ) && wp_is_auto_update_enabled_for_type( 'plugin' ) ) {
+		$auto = in_array( $base, (array) get_site_option( 'auto_update_plugins', array() ), true );
+	}
+	return array(
+		'auto_update'      => $auto,
+		'update_available' => $available,
+		'can_update'       => ogeon_connector_file_mods_allowed(),
+	);
+}
+
+/**
+ * POST /ogeon/v1/update
+ *
+ * WordPress's plugin updater switches an active plugin off while it swaps the files (the admin
+ * screen then switches it on again in the browser). Here there is no browser, so the plugin is
+ * switched back on right after, without running its activation hook. When the new files are
+ * missing because the update failed half way, it is left off rather than pointed at nothing.
+ *
+ * @return WP_REST_Response|WP_Error
+ */
+function ogeon_connector_rest_update() {
+	if ( ! ogeon_connector_file_mods_allowed() ) {
+		return new WP_Error( 'ogeon_updates_off', 'This site does not allow plugin updates from WordPress itself.', array( 'status' => 409 ) );
+	}
+	require_once ABSPATH . 'wp-admin/includes/file.php';
+	require_once ABSPATH . 'wp-admin/includes/misc.php';
+	require_once ABSPATH . 'wp-admin/includes/plugin.php';
+	require_once ABSPATH . 'wp-admin/includes/update.php';
+	require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+
+	$base = ogeon_connector_basename();
+	delete_site_transient( 'update_plugins' );
+	wp_update_plugins();
+	$transient = get_site_transient( 'update_plugins' );
+	if ( ! is_object( $transient ) || empty( $transient->response[ $base ] ) ) {
+		return rest_ensure_response(
+			array(
+				'updated' => false,
+				'reason'  => 'up_to_date',
+				'version' => OGEON_CONNECTOR_VERSION,
+			)
+		);
+	}
+	if ( 'direct' !== get_filesystem_method() ) {
+		return new WP_Error( 'ogeon_needs_ftp', 'WordPress needs FTP details to update plugins on this site.', array( 'status' => 409 ) );
+	}
+
+	$network = is_multisite() && is_plugin_active_for_network( $base );
+	$active  = $network || is_plugin_active( $base );
+	$skin    = new WP_Ajax_Upgrader_Skin();
+	$result  = ( new Plugin_Upgrader( $skin ) )->upgrade( $base );
+
+	if ( $active && file_exists( WP_PLUGIN_DIR . '/' . $base ) ) {
+		ogeon_connector_switch_back_on( $base, $network );
+	}
+	if ( is_wp_error( $result ) || ! $result ) {
+		$errors  = $skin->get_errors();
+		$message = is_wp_error( $result ) ? $result->get_error_message() : ( $errors->has_errors() ? $errors->get_error_message() : 'The update did not finish.' );
+		return new WP_Error( 'ogeon_update_failed', $message, array( 'status' => 502 ) );
+	}
+	$data = get_plugin_data( WP_PLUGIN_DIR . '/' . $base, false, false );
+	return rest_ensure_response(
+		array(
+			'updated' => true,
+			'from'    => OGEON_CONNECTOR_VERSION,
+			'version' => (string) ( $data['Version'] ?? '' ),
+		)
+	);
+}
+
+/**
+ * Puts the plugin back in the active list.
+ *
+ * @param string $base    Plugin basename.
+ * @param bool   $network Whether it was active for the whole network.
+ */
+function ogeon_connector_switch_back_on( $base, $network ) {
+	if ( $network ) {
+		$sitewide          = (array) get_site_option( 'active_sitewide_plugins', array() );
+		$sitewide[ $base ] = time();
+		update_site_option( 'active_sitewide_plugins', $sitewide );
+		return;
+	}
+	$plugins = (array) get_option( 'active_plugins', array() );
+	if ( ! in_array( $base, $plugins, true ) ) {
+		$plugins[] = $base;
+		sort( $plugins );
+		update_option( 'active_plugins', $plugins );
+	}
+}
+
+/**
+ * POST /ogeon/v1/auto-update
+ *
+ * The same switch as "Enable auto-updates" on the Plugins screen, for this plugin only.
+ *
+ * @param WP_REST_Request $request Request.
+ * @return WP_REST_Response|WP_Error
+ */
+function ogeon_connector_rest_auto_update( $request ) {
+	if ( ! function_exists( 'wp_is_auto_update_enabled_for_type' ) || ! wp_is_auto_update_enabled_for_type( 'plugin' ) ) {
+		return new WP_Error( 'ogeon_auto_updates_off', 'Automatic plugin updates are turned off on this site.', array( 'status' => 409 ) );
+	}
+	$base = ogeon_connector_basename();
+	$list = array_values( array_diff( (array) get_site_option( 'auto_update_plugins', array() ), array( $base ) ) );
+	if ( rest_sanitize_boolean( $request['enabled'] ) ) {
+		$list[] = $base;
+	}
+	update_site_option( 'auto_update_plugins', $list );
+	return rest_ensure_response( ogeon_connector_update_status() );
+}
