@@ -200,19 +200,60 @@ function ogeon_connector_swap_email( $value, $olds, $next, &$count ) {
 }
 
 /**
- * LIKE patterns for the addresses.
+ * Posts whose text holds any of the addresses, at most 300.
  *
- * @param string   $column Column to search.
- * @param string[] $olds   Old addresses.
- * @return string SQL condition on the given column, placeholders already filled.
+ * @param string[] $olds Old addresses.
+ * @return object[] Rows with ID, post_type, post_title and post_content.
  */
-function ogeon_connector_like_any( $column, $olds ) {
+function ogeon_connector_posts_with( $olds ) {
 	global $wpdb;
-	$parts = array();
+	$rows = array();
 	foreach ( $olds as $old ) {
-		$parts[] = $wpdb->prepare( "{$column} LIKE %s", '%' . $wpdb->esc_like( $old ) . '%' ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$found = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"SELECT ID, post_type, post_title, post_content FROM {$wpdb->posts}
+				WHERE post_type NOT IN ('revision','attachment','customize_changeset','oembed_cache','user_request')
+				AND post_status IN ('publish','private','draft','future','pending')
+				AND post_content LIKE %s LIMIT 300",
+				'%' . $wpdb->esc_like( $old ) . '%'
+			)
+		);
+		foreach ( (array) $found as $row ) {
+			$rows[ (int) $row->ID ] = $row;
+		}
 	}
-	return '(' . implode( ' OR ', $parts ) . ')';
+	return array_slice( array_values( $rows ), 0, 300 );
+}
+
+/**
+ * Post meta (page builder data, menu links, custom fields) that holds any of the addresses, at
+ * most 500. WordPress's own _edit_ and _wp_ keys are left out.
+ *
+ * @param string[] $olds Old addresses.
+ * @return object[] Rows with meta_id, meta_key, ID, post_type and post_title.
+ */
+function ogeon_connector_metas_with( $olds ) {
+	global $wpdb;
+	$metas = array();
+	foreach ( $olds as $old ) {
+		$found = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"SELECT m.meta_id, m.meta_key, p.ID, p.post_type, p.post_title FROM {$wpdb->postmeta} m
+				JOIN {$wpdb->posts} p ON p.ID = m.post_id
+				WHERE p.post_type NOT IN ('revision','attachment','customize_changeset','oembed_cache','user_request')
+				AND p.post_status IN ('publish','private','draft','future','pending')
+				AND m.meta_key NOT LIKE %s AND m.meta_key NOT LIKE %s
+				AND m.meta_value LIKE %s LIMIT 500",
+				$wpdb->esc_like( '_edit_' ) . '%',
+				$wpdb->esc_like( '_wp_' ) . '%',
+				'%' . $wpdb->esc_like( $old ) . '%'
+			)
+		);
+		foreach ( (array) $found as $meta ) {
+			$metas[ (int) $meta->meta_id ] = $meta;
+		}
+	}
+	return array_slice( array_values( $metas ), 0, 500 );
 }
 
 /**
@@ -251,14 +292,9 @@ function ogeon_connector_rest_replace_email( $request ) {
 			$places[] = $name;
 		}
 	};
-	$skip_types = "'revision','attachment','customize_changeset','oembed_cache','user_request'";
-
-	// Post content: pages, posts, block templates, menus and any builder post type.
-	$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		"SELECT ID, post_type, post_title, post_content FROM {$wpdb->posts}
-		WHERE post_type NOT IN ({$skip_types}) AND post_status IN ('publish','private','draft','future','pending')
-		AND " . ogeon_connector_like_any( 'post_content', $olds ) . ' LIMIT 300' // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-	);
+	// Post content: pages, posts, block templates, menus and any builder post type. Revisions,
+	// attachments, customizer drafts, oEmbed caches and privacy requests are never page text.
+	$rows = ogeon_connector_posts_with( $olds );
 	foreach ( (array) $rows as $row ) {
 		$count   = 0;
 		$content = ogeon_connector_swap_email( (string) $row->post_content, $olds, $next, $count );
@@ -275,13 +311,7 @@ function ogeon_connector_rest_replace_email( $request ) {
 	}
 
 	// Post meta: page builder data (Elementor, Beaver Builder and others), menu links, custom fields.
-	$metas = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		"SELECT m.meta_id, m.meta_key, p.ID, p.post_type, p.post_title FROM {$wpdb->postmeta} m
-		JOIN {$wpdb->posts} p ON p.ID = m.post_id
-		WHERE p.post_type NOT IN ({$skip_types}) AND p.post_status IN ('publish','private','draft','future','pending')
-		AND m.meta_key NOT LIKE '\\_edit\\_%' AND m.meta_key NOT LIKE '\\_wp\\_%'
-		AND " . ogeon_connector_like_any( 'm.meta_value', $olds ) . ' LIMIT 500' // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-	);
+	$metas = ogeon_connector_metas_with( $olds );
 	foreach ( (array) $metas as $meta ) {
 		$current = get_metadata_by_mid( 'post', (int) $meta->meta_id );
 		if ( ! $current ) {
@@ -380,7 +410,7 @@ function ogeon_connector_clear_elementor_css() {
  */
 function ogeon_connector_purge_caches() {
 	try {
-		do_action( 'litespeed_purge_all' );
+		do_action( 'litespeed_purge_all' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- LiteSpeed Cache's own hook.
 		if ( function_exists( 'rocket_clean_domain' ) ) {
 			rocket_clean_domain();
 		}
@@ -393,7 +423,7 @@ function ogeon_connector_purge_caches() {
 		if ( function_exists( 'sg_cachepress_purge_cache' ) ) {
 			sg_cachepress_purge_cache();
 		}
-		do_action( 'breeze_clear_all_cache' );
+		do_action( 'breeze_clear_all_cache' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Breeze's own hook.
 	} catch ( \Throwable $e ) {
 		return;
 	}

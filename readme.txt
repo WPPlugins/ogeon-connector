@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.9.7
+Stable tag: 1.9.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -89,6 +89,11 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 
 == Changelog ==
 
+= 1.9.8 =
+* "Update now" in ogeon installs the newest version on wordpress.org, even while WordPress's own update check still names an older one.
+* The plugin no longer changes the update list on your Plugins screen; WordPress shows new versions there on its own schedule.
+* Replacing an old contact email searches with prepared database queries.
+
 = 1.9.7 =
 * The cover the plugin puts at the top of a post's text loads first, so the page shows its main image sooner.
 
@@ -162,6 +167,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.9.8 =
+Follows the wordpress.org plugin rules for updates; "Update now" in ogeon gets the newest version.
 
 = 1.9.7 =
 The cover at the top of your posts loads first.
