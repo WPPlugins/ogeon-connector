@@ -91,6 +91,8 @@ function ogeon_connector_register_routes() {
 				),
 				'featured_image_alt'     => array( 'type' => 'string' ),
 				'replace_featured_image' => array( 'type' => 'boolean' ),
+				'keep_draft'             => array( 'type' => 'boolean' ),
+				'inline_cover'           => array( 'type' => 'boolean' ),
 				'meta_description'       => array( 'type' => 'string' ),
 				'focus_keyword'          => array( 'type' => 'string' ),
 				'category'               => array( 'type' => array( 'integer', 'string' ) ),
@@ -514,6 +516,58 @@ function ogeon_connector_rest_indexnow( $request ) {
 }
 
 /**
+ * The cover figure ogeon puts at the top of a post's text.
+ *
+ * @param string $content Post content.
+ * @return string The figure, or '' when there is none.
+ */
+function ogeon_connector_find_cover( $content ) {
+	if ( preg_match( '/<figure\b[^>]*\bclass\s*=\s*["\'][^"\']*\bogeon-cover\b[^"\']*["\'][^>]*>.*?<\/figure>\s*/is', $content, $m ) ) {
+		return $m[0];
+	}
+	return '';
+}
+
+/**
+ * Puts the cover at the top of the post's text, built from its featured image: the file in the
+ * media library with its size and wp-image-N, so WordPress adds srcset. Without a featured image
+ * the text is left as ogeon sent it.
+ *
+ * @param int    $post_id Post id.
+ * @param string $alt     Alt text to use when the image has none.
+ */
+function ogeon_connector_put_cover( $post_id, $alt ) {
+	$thumb = (int) get_post_thumbnail_id( $post_id );
+	$src   = $thumb ? wp_get_attachment_image_src( $thumb, 'full' ) : false;
+	if ( ! $src ) {
+		return;
+	}
+	$image_alt = (string) get_post_meta( $thumb, '_wp_attachment_image_alt', true );
+	$size      = $src[1] && $src[2] ? sprintf( ' width="%d" height="%d"', (int) $src[1], (int) $src[2] ) : '';
+	$figure    = sprintf(
+		'<figure class="wp-block-image size-large ogeon-cover"><img src="%s" alt="%s"%s class="wp-image-%d" style="max-width:100%%;height:auto"/></figure>' . "\n",
+		esc_url( $src[0] ),
+		esc_attr( '' !== $image_alt ? $image_alt : $alt ),
+		$size,
+		$thumb
+	);
+	$content = (string) get_post_field( 'post_content', $post_id );
+	$old     = ogeon_connector_find_cover( $content );
+	$body    = '' !== $old ? str_replace( $old, '', $content ) : $content;
+	$updated = $figure . ltrim( $body );
+	if ( $updated !== $content ) {
+		wp_update_post(
+			wp_slash(
+				array(
+					'ID'           => $post_id,
+					'post_content' => $updated,
+				)
+			)
+		);
+	}
+}
+
+/**
  * The image type of a downloaded file, read from its first bytes.
  *
  * @param string $path File path.
@@ -682,6 +736,15 @@ function ogeon_connector_publish_locked( WP_REST_Request $request, $author, $oge
 	$slug     = sanitize_title( (string) ( $request['slug'] ?? '' ) );
 	$status   = 'draft' === $request['status'] ? 'draft' : 'publish';
 
+	// A post ogeon published that is off the site now was taken off by hand: an update leaves it off.
+	if ( $post_id && ! empty( $request['keep_draft'] ) ) {
+		$current_status = get_post_status( $post_id );
+		if ( in_array( $current_status, array( 'draft', 'pending', 'private', 'future' ), true ) ) {
+			$status = $current_status;
+		}
+	}
+	$had_cover = $post_id && '' !== ogeon_connector_find_cover( (string) get_post_field( 'post_content', $post_id ) );
+
 	$slug_conflict = ogeon_connector_slug_taken( $slug, $post_id );
 	if ( $slug_conflict && $post_id ) {
 		// The post is already on the site: keep its address and its status.
@@ -762,6 +825,9 @@ function ogeon_connector_publish_locked( WP_REST_Request $request, $author, $oge
 		} else {
 			$image_replaced = $replace;
 		}
+	}
+	if ( ! empty( $request['inline_cover'] ) || $had_cover ) {
+		ogeon_connector_put_cover( $post_id, sanitize_text_field( (string) ( $request['featured_image_alt'] ?? '' ) ) );
 	}
 	$indexnow = ogeon_connector_indexnow_ping( $post_id );
 	update_option( OGEON_CONNECTOR_LAST_POST_OPTION, $post_id, false );
