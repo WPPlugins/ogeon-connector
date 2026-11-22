@@ -3,7 +3,7 @@
  * Plugin Name:       ogeon Connector
  * Plugin URI:        https://tryogeon.com
  * Description:       Lets ogeon publish articles to this site with a connection key. Use it when your site blocks WordPress Application Passwords.
- * Version:           1.9.8
+ * Version:           1.9.9
  * Requires at least: 5.9
  * Requires PHP:      7.4
  * Author:            ogeon
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'OGEON_CONNECTOR_VERSION', '1.9.8' );
+define( 'OGEON_CONNECTOR_VERSION', '1.9.9' );
 define( 'OGEON_CONNECTOR_FILE', __FILE__ );
 
 // Options. The key is stored as-is because the settings page shows it for copying.
@@ -28,6 +28,8 @@ define( 'OGEON_CONNECTOR_LAST_POST_OPTION', 'ogeon_connector_last_post' );
 
 // Post meta that ties a WordPress post to the ogeon article it came from.
 define( 'OGEON_CONNECTOR_ARTICLE_META', '_ogeon_article_id' );
+// Attachment meta: which picture ogeon stored this media file came from, so it is uploaded once.
+define( 'OGEON_CONNECTOR_IMAGE_META', '_ogeon_image_key' );
 
 require_once __DIR__ . '/includes/key.php';
 require_once __DIR__ . '/includes/seo.php';

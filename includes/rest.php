@@ -93,6 +93,13 @@ function ogeon_connector_register_routes() {
 				'replace_featured_image' => array( 'type' => 'boolean' ),
 				'keep_draft'             => array( 'type' => 'boolean' ),
 				'inline_cover'           => array( 'type' => 'boolean' ),
+				'images'                 => array(
+					'type'  => 'array',
+					'items' => array(
+						'type'   => 'string',
+						'format' => 'uri',
+					),
+				),
 				'meta_description'       => array( 'type' => 'string' ),
 				'focus_keyword'          => array( 'type' => 'string' ),
 				'category'               => array( 'type' => array( 'integer', 'string' ) ),
@@ -568,6 +575,167 @@ function ogeon_connector_put_cover( $post_id, $alt ) {
 }
 
 /**
+ * The media library file for one picture ogeon stored (the info card): the one an earlier call
+ * already uploaded for the same address, or a new upload.
+ *
+ * @param int    $post_id Post id.
+ * @param string $url     Picture address, as ogeon sent it.
+ * @param string $alt     Alt text.
+ * @return int|WP_Error Attachment id.
+ */
+function ogeon_connector_image_attachment( $post_id, $url, $alt ) {
+	$key   = md5( $url );
+	$found = get_posts(
+		array(
+			'post_type'      => 'attachment',
+			'post_status'    => 'inherit',
+			'posts_per_page' => 1,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one indexed key, once per picture.
+			'meta_query'     => array(
+				array(
+					'key'   => OGEON_CONNECTOR_IMAGE_META,
+					'value' => $key,
+				),
+			),
+		)
+	);
+	if ( $found ) {
+		return (int) $found[0];
+	}
+	if ( ! wp_http_validate_url( $url ) ) {
+		return new WP_Error( 'ogeon_bad_image_url', __( 'Image URL is not allowed.', 'ogeon-connector' ) );
+	}
+	require_once ABSPATH . 'wp-admin/includes/media.php';
+	require_once ABSPATH . 'wp-admin/includes/file.php';
+	require_once ABSPATH . 'wp-admin/includes/image.php';
+	$tmp = download_url( $url, 60 );
+	if ( is_wp_error( $tmp ) ) {
+		return $tmp;
+	}
+	$ext = ogeon_connector_image_ext( $tmp );
+	if ( ! $ext ) {
+		wp_delete_file( $tmp );
+		return new WP_Error( 'ogeon_not_an_image', __( 'The image is not a JPEG, PNG, GIF or WebP file.', 'ogeon-connector' ) );
+	}
+	$name = sanitize_file_name( get_post_field( 'post_name', $post_id ) );
+	$file = array(
+		'name'     => ( '' !== $name ? $name : 'ogeon-image' ) . '-card.' . $ext,
+		'tmp_name' => $tmp,
+	);
+	$attachment_id = media_handle_sideload( $file, $post_id, $alt, array( 'post_author' => (int) get_post_field( 'post_author', $post_id ) ) );
+	if ( is_wp_error( $attachment_id ) ) {
+		wp_delete_file( $tmp );
+		return $attachment_id;
+	}
+	if ( '' !== $alt ) {
+		update_post_meta( $attachment_id, '_wp_attachment_image_alt', $alt );
+	}
+	update_post_meta( $attachment_id, OGEON_CONNECTOR_IMAGE_META, $key );
+	return (int) $attachment_id;
+}
+
+/**
+ * Moves the pictures ogeon stored (listed in `images`) into the media library and points the
+ * post's text at them, with their size and wp-image-N so WordPress adds the smaller sizes. A
+ * picture alone in a paragraph becomes an image block. One that can't be downloaded stays as it was.
+ *
+ * @param int      $post_id Post id.
+ * @param string[] $urls    Picture addresses ogeon sent.
+ * @return string[] Why a picture could not be moved, one line each.
+ */
+function ogeon_connector_move_images( $post_id, $urls ) {
+	$urls = array_values( array_unique( array_filter( array_map( 'strval', (array) $urls ) ) ) );
+	if ( ! $urls ) {
+		return array();
+	}
+	$content = (string) get_post_field( 'post_content', $post_id );
+	$errors  = array();
+	$moved   = array();
+	foreach ( array_slice( $urls, 0, 10 ) as $url ) {
+		$alt = '';
+		$tag = ogeon_connector_find_img( $content, $url );
+		if ( '' === $tag ) {
+			continue;
+		}
+		if ( preg_match( '/\salt\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $tag, $m ) ) {
+			$alt = sanitize_text_field( html_entity_decode( isset( $m[3] ) ? $m[3] : $m[2], ENT_QUOTES ) );
+		}
+		$id = ogeon_connector_image_attachment( $post_id, $url, $alt );
+		if ( is_wp_error( $id ) ) {
+			$errors[] = $id->get_error_message();
+			continue;
+		}
+		$src = wp_get_attachment_image_src( $id, 'full' );
+		if ( ! $src ) {
+			continue;
+		}
+		$size          = $src[1] && $src[2] ? sprintf( ' width="%d" height="%d"', (int) $src[1], (int) $src[2] ) : '';
+		$moved[ $url ] = sprintf(
+			'<img src="%s" alt="%s"%s class="wp-image-%d" style="max-width:100%%;height:auto"/>',
+			esc_url( $src[0] ),
+			esc_attr( $alt ),
+			$size,
+			$id
+		);
+	}
+	if ( ! $moved ) {
+		return $errors;
+	}
+	$swap    = function ( $tag ) use ( $moved ) {
+		$src = preg_match( '/\ssrc\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $tag, $m ) ? html_entity_decode( isset( $m[3] ) ? $m[3] : $m[2], ENT_QUOTES ) : '';
+		return isset( $moved[ $src ] ) ? $moved[ $src ] : null;
+	};
+	$updated = preg_replace_callback(
+		'/<p>\s*(<img\b[^>]*>)\s*<\/p>/i',
+		function ( $m ) use ( $swap ) {
+			$img = $swap( $m[1] );
+			return null === $img ? $m[0] : '<figure class="wp-block-image size-large">' . $img . '</figure>';
+		},
+		$content
+	);
+	$updated = preg_replace_callback(
+		'/<img\b[^>]*>/i',
+		function ( $m ) use ( $swap ) {
+			$img = $swap( $m[0] );
+			return null === $img ? $m[0] : $img;
+		},
+		(string) $updated
+	);
+	if ( is_string( $updated ) && $updated !== $content ) {
+		wp_update_post(
+			wp_slash(
+				array(
+					'ID'           => $post_id,
+					'post_content' => $updated,
+				)
+			)
+		);
+	}
+	return $errors;
+}
+
+/**
+ * The first <img> in the text whose address is the given one.
+ *
+ * @param string $content Post content.
+ * @param string $url     Picture address.
+ * @return string The tag, or ''.
+ */
+function ogeon_connector_find_img( $content, $url ) {
+	if ( ! preg_match_all( '/<img\b[^>]*>/i', $content, $all ) ) {
+		return '';
+	}
+	foreach ( $all[0] as $tag ) {
+		if ( preg_match( '/\ssrc\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $tag, $m ) && html_entity_decode( isset( $m[3] ) ? $m[3] : $m[2], ENT_QUOTES ) === $url ) {
+			return $tag;
+		}
+	}
+	return '';
+}
+
+/**
  * The image type of a downloaded file, read from its first bytes.
  *
  * @param string $path File path.
@@ -826,6 +994,7 @@ function ogeon_connector_publish_locked( WP_REST_Request $request, $author, $oge
 			$image_replaced = $replace;
 		}
 	}
+	$image_errors = ogeon_connector_move_images( $post_id, (array) ( $request['images'] ?? array() ) );
 	if ( ! empty( $request['inline_cover'] ) || $had_cover ) {
 		ogeon_connector_put_cover( $post_id, sanitize_text_field( (string) ( $request['featured_image_alt'] ?? '' ) ) );
 	}
@@ -841,6 +1010,7 @@ function ogeon_connector_publish_locked( WP_REST_Request $request, $author, $oge
 			'slug_conflict'  => $slug_conflict,
 			'image_error'    => $image_error,
 			'image_replaced' => $image_replaced,
+			'image_errors'   => $image_errors,
 			'indexnow'       => $indexnow,
 		)
 	);
