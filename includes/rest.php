@@ -545,7 +545,7 @@ function ogeon_connector_put_cover( $post_id, $alt ) {
 	$image_alt = (string) get_post_meta( $thumb, '_wp_attachment_image_alt', true );
 	$size      = $src[1] && $src[2] ? sprintf( ' width="%d" height="%d"', (int) $src[1], (int) $src[2] ) : '';
 	$figure    = sprintf(
-		'<figure class="wp-block-image size-large ogeon-cover"><img src="%s" alt="%s"%s class="wp-image-%d" style="max-width:100%%;height:auto"/></figure>' . "\n",
+		'<figure class="wp-block-image size-large ogeon-cover"><img src="%s" alt="%s"%s class="wp-image-%d" style="max-width:100%%;height:auto" fetchpriority="high"/></figure>' . "\n",
 		esc_url( $src[0] ),
 		esc_attr( '' !== $image_alt ? $image_alt : $alt ),
 		$size,
