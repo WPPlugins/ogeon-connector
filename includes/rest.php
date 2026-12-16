@@ -959,6 +959,36 @@ function ogeon_connector_publish_locked( WP_REST_Request $request, $author, $oge
 		}
 	}
 
+	// An update that changes only pictures, the cover or the card keeps the post's modified date:
+	// that date is the "last updated" readers and search engines see.
+	$keep_modified = $post_id && ogeon_connector_same_article( $post_id, $postarr['post_title'], $content, $status );
+	if ( $keep_modified ) {
+		ogeon_connector_keep_modified_start( $post_id );
+	}
+	try {
+		return ogeon_connector_publish_save( $request, $postarr, $post_id, $had_cover, $slug_conflict, $description, $excerpt, $keyword, $keep_modified );
+	} finally {
+		if ( $keep_modified ) {
+			ogeon_connector_keep_modified_stop();
+		}
+	}
+}
+
+/**
+ * Saves the post and everything that follows it (SEO fields, FAQ schema, cover, pictures).
+ *
+ * @param WP_REST_Request $request       Request.
+ * @param array           $postarr       Post fields for wp_insert_post / wp_update_post.
+ * @param int             $post_id       Existing post id, or 0.
+ * @param bool            $had_cover     Whether the post's text had ogeon's cover figure.
+ * @param bool            $slug_conflict Whether another post has the slug.
+ * @param string          $description   Meta description.
+ * @param string          $excerpt       Excerpt.
+ * @param string          $keyword       Focus keyword.
+ * @param bool            $keep_modified Whether the modified date was kept.
+ * @return WP_REST_Response|WP_Error
+ */
+function ogeon_connector_publish_save( WP_REST_Request $request, $postarr, $post_id, $had_cover, $slug_conflict, $description, $excerpt, $keyword, $keep_modified ) {
 	if ( $post_id ) {
 		$postarr['ID'] = $post_id;
 		$result        = wp_update_post( wp_slash( $postarr ), true );
@@ -1012,6 +1042,112 @@ function ogeon_connector_publish_locked( WP_REST_Request $request, $author, $oge
 			'image_replaced' => $image_replaced,
 			'image_errors'   => $image_errors,
 			'indexnow'       => $indexnow,
+			'modified_kept'  => $keep_modified,
 		)
 	);
+}
+
+/**
+ * The article's text without the parts ogeon changes for technical reasons: its cover figure,
+ * its pictures (the info card, wherever its file lives) and the paragraph or image block around
+ * a picture, and with runs of white space made one. Two versions that give the same string differ
+ * only in those parts.
+ *
+ * @param string $content Post content.
+ * @return string
+ */
+function ogeon_connector_article_text( $content ) {
+	$content = (string) $content;
+	$cover   = ogeon_connector_find_cover( $content );
+	if ( '' !== $cover ) {
+		$content = str_replace( $cover, '', $content );
+	}
+	$content = (string) preg_replace( '/<figure\b[^>]*>\s*<img\b[^>]*>\s*<\/figure>/i', '', $content );
+	$content = (string) preg_replace( '/<p\b[^>]*>\s*<img\b[^>]*>\s*<\/p>/i', '', $content );
+	$content = (string) preg_replace( '/<img\b[^>]*>/i', '', $content );
+	$content = (string) preg_replace( '/>\s+</', '><', $content );
+	return trim( (string) preg_replace( '/\s+/u', ' ', $content ) );
+}
+
+/**
+ * Whether an update leaves the article as readers know it: the post is published and stays
+ * published, and its title and text (ogeon_connector_article_text) are the same as now.
+ *
+ * @param int    $post_id Post id.
+ * @param string $title   Title ogeon sent, sanitized.
+ * @param string $content Text ogeon sent, after wp_kses_post.
+ * @param string $status  Status the update will save.
+ * @return bool
+ */
+function ogeon_connector_same_article( $post_id, $title, $content, $status ) {
+	$post = get_post( $post_id );
+	if ( ! $post || 'publish' !== $post->post_status || 'publish' !== $status ) {
+		return false;
+	}
+	if ( trim( (string) $post->post_title ) !== trim( (string) $title ) ) {
+		return false;
+	}
+	return ogeon_connector_article_text( $post->post_content ) === ogeon_connector_article_text( $content );
+}
+
+/**
+ * The post whose modified date ogeon_connector_keep_modified() puts back, with that date.
+ *
+ * @param array|false|null $set The post to hold, false to clear, null to read.
+ * @return array|null
+ */
+function ogeon_connector_kept_modified( $set = null ) {
+	static $kept = null;
+	if ( false === $set ) {
+		$kept = null;
+	} elseif ( is_array( $set ) ) {
+		$kept = $set;
+	}
+	return $kept;
+}
+
+/**
+ * Holds the post's modified date for the saves of this one /publish call: the main update, the
+ * pictures moved into the media library and the cover put back. The filter is removed again in
+ * ogeon_connector_keep_modified_stop(), so no other save on the site is touched.
+ *
+ * @param int $post_id Post id.
+ */
+function ogeon_connector_keep_modified_start( $post_id ) {
+	$post = get_post( $post_id );
+	if ( ! $post ) {
+		return;
+	}
+	ogeon_connector_kept_modified(
+		array(
+			'ID'                => (int) $post->ID,
+			'post_modified'     => $post->post_modified,
+			'post_modified_gmt' => $post->post_modified_gmt,
+		)
+	);
+	add_filter( 'wp_insert_post_data', 'ogeon_connector_keep_modified', 999, 2 );
+}
+
+/**
+ * Ends ogeon_connector_keep_modified_start().
+ */
+function ogeon_connector_keep_modified_stop() {
+	remove_filter( 'wp_insert_post_data', 'ogeon_connector_keep_modified', 999 );
+	ogeon_connector_kept_modified( false );
+}
+
+/**
+ * The wp_insert_post_data filter: puts the held modified date back on the held post only.
+ *
+ * @param array $data    Post fields about to be saved.
+ * @param array $postarr Fields passed to wp_insert_post.
+ * @return array
+ */
+function ogeon_connector_keep_modified( $data, $postarr ) {
+	$kept = ogeon_connector_kept_modified();
+	if ( $kept && isset( $postarr['ID'] ) && (int) $postarr['ID'] === $kept['ID'] ) {
+		$data['post_modified']     = $kept['post_modified'];
+		$data['post_modified_gmt'] = $kept['post_modified_gmt'];
+	}
+	return $data;
 }

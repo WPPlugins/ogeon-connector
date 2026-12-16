@@ -4,7 +4,7 @@ Tags: seo, publishing, ai, content, rest api
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.9.9
+Stable tag: 1.9.10
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -89,6 +89,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 
 == Changelog ==
 
+= 1.9.10 =
+* When ogeon updates a post and only its pictures, cover or info card change, the post keeps its "last modified" date. The date moves only when the title or the article text changes, so SEO plugins and your sitemap don't show a fresh date for nothing.
+
 = 1.9.9 =
 * Pictures inside a post from ogeon, such as the info card, are saved to your media library, so WordPress adds the smaller sizes and the page no longer loads them from ogeon.
 
@@ -170,6 +173,9 @@ ogeon can no longer publish. Deleting the plugin removes the key and its setting
 * First release: connection key, verify and publish routes, Yoast / Rank Math / All in One SEO fields, featured images, author setting, IndexNow, connection status.
 
 == Upgrade Notice ==
+
+= 1.9.10 =
+Picture and card updates no longer change a post's modified date.
 
 = 1.9.9 =
 Pictures inside your posts are saved to your media library.
